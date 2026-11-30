@@ -42,10 +42,19 @@ object SelfTransfer {
     fun names(ownerName: String?): List<String> =
         ownerName.orEmpty().split(',', '/', '·').map { it.trim() }.filter { it.length >= 2 }
 
+    /**
+     * 내 통장끼리라는 말이 있는지. 토스의 "김철수 → 내 토스뱅크 통장"은 "내 통장으로 들어왔다"는 뜻이라
+     * 보낸 사람이 남이어도 이렇게 오므로 내 통장끼리라는 뜻이 아니다 (화살표 앞 이름이 내 이름일 때만 — [looksSelf]).
+     */
+    fun saysMine(text: String): Boolean = SELF_WORDS.any { it in text } && !ARROW_IN.containsMatchIn(text)
+
+    /** 토스 입금 말투 "○○ → 내 ○○ 통장" */
+    private val ARROW_IN = Regex("""(?:→|->|➡|⇒)\s*내\s""")
+
     /** 한쪽만 봐도 내 계좌끼리인 것 같은지 */
     fun looksSelf(p: ParsedPayment, ownerName: String?): Boolean {
         if (p.action != RuleAction.SPEND && p.action != RuleAction.INCOME) return false
-        if (SELF_WORDS.any { it in p.rawText }) return true
+        if (saysMine(p.rawText)) return true
         // 이름은 여러 개 (한글·영문 표기: "심비오, SIMBIO")
         val names = names(ownerName)
         if (names.isEmpty()) return false

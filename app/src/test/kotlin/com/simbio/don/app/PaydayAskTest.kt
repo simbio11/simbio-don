@@ -107,20 +107,19 @@ class PaydayAskTest {
         tossSays(at(11, 25, 9, 13), "홍길동님이 2,000,000원을 보냈어요")
         tossSays(at(11, 25, 9, 13), "홍길동님이 2,000,000원을 보냈어요")
         val q = asks().associateBy { it.amount }
-        // 다섯 알림(+다시 온 것)이 네 질문으로: 들어온 토스 알림은 나간 알림과 한 질문
-        assertEquals(setOf(3_200_000L, 700_000L, 500_000L, 2_000_000L), q.keys)
+        // 0.41: 나간 알림과 들어온 알림에 같은 이름(홍길동 = 나)이 보이는 200만 원은 분명한 내 통장끼리라 묻지 않고 적고, 그 이름을 내 이름으로 배운다
+        assertEquals(setOf(3_200_000L, 700_000L, 500_000L), q.keys)
+        assertEquals("홍길동", db.dao().settingsNow()?.ownerName)
+        val auto = entries().single()
+        assertEquals(EntryType.TRANSFER.name, auto.type)
+        assertEquals(salaryAcc, auto.accountId)
+        assertEquals(living, auto.toAccountId)
         val fixed = AskGuess.decode(q.getValue(700_000L).guess)!!
         assertEquals(AskKind.TRANSFER, fixed.kind)
         assertEquals(fixedAcc, fixed.to)
         val save = AskGuess.decode(q.getValue(500_000L).guess)!!
         assertEquals(AskKind.SAVINGS, save.kind)
         assertEquals(saving, save.to)
-        val move = AskGuess.decode(q.getValue(2_000_000L).guess)!!
-        assertEquals(AskKind.TRANSFER, move.kind)
-        assertEquals(salaryAcc, move.from)
-        assertEquals(living, move.to)
-        assertTrue(entries().isEmpty())
-
         asks().forEach { yes(it) }
         assertTrue(asks().isEmpty())
         val d = LocalDate.of(2026, 11, 25)
@@ -166,10 +165,11 @@ class PaydayAskTest {
 
     @Test
     fun `무시하기로 한 알림은 기억해서 다음부터 버린다, 기억 안 하면 또 묻는다`() = runTest {
-        kbSays(at(11, 26, 10), "입금 12원 결산이자 잔액 100,012원")
+        // (이자·캐시백은 0.41부터 묻지 않고 수입으로 적으니, 어떤 알림인지 모르는 안내로)
+        kbSays(at(11, 26, 10), "청구할인 1,200원 적용 안내")
         val item = asks().single()
         repo.answerAsk(item.id, AskGuess(AskKind.IGNORE), remember = true)
-        kbSays(at(11, 27, 10), "입금 15원 결산이자 잔액 100,027원")
+        kbSays(at(11, 27, 10), "청구할인 3,400원 적용 안내")
         assertTrue(asks().isEmpty())
         assertTrue(entries().isEmpty())
         // 기억하지 않은 답은 다음에 또 묻는다 (먼저 그 답을 골라 두지 않고 비서가 다시 짐작)
@@ -191,16 +191,14 @@ class PaydayAskTest {
     }
 
     @Test
-    fun `들어온 알림이 먼저 와도 한 질문으로 합치고 한 번만 적는다`() = runTest {
+    fun `들어온 알림이 먼저 와도 한 건, 두 알림에 같은 이름이면 묻지 않는다`() = runTest {
         tossSays(at(11, 25, 9, 12), "홍길동님이 2,000,000원을 보냈어요")
         kbSays(at(11, 25, 9, 13), "이체 출금 2,000,000원 홍길동 잔액 100,000원")
-        val q = asks().single()
-        val g = AskGuess.decode(q.guess)!!
-        assertEquals(AskKind.TRANSFER, g.kind)
-        assertEquals(salaryAcc, g.from)
-        assertEquals(living, g.to)
-        yes(q)
-        assertEquals(1, entries().size)
+        assertTrue(asks().isEmpty())
+        val e = entries().single()
+        assertEquals(EntryType.TRANSFER.name, e.type)
+        assertEquals(salaryAcc, e.accountId)
+        assertEquals(living, e.toAccountId)
         val d = LocalDate.of(2026, 11, 25)
         assertEquals(-1_900_000L, balance(salaryAcc, d))
         assertEquals(2_050_000L, balance(living, d))

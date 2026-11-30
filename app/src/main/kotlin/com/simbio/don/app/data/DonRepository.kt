@@ -3040,8 +3040,16 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
     // ── 물어보고 적기 (비서) ──────────────────────────────────
 
     /** 묻는 알림인가: 입금·송금·이체·저축·카드값·현금·충전, 어떤 말에도 안 걸린 것. 카드 결제처럼 분명한 건 아니다 */
-    private suspend fun askable(p: ParsedPayment, unclassified: Boolean): Boolean =
-        unclassified || p.action == RuleAction.INCOME || SelfTransfer.isSendOut(p) || moveKind(p) != null
+    private suspend fun askable(p: ParsedPayment, unclassified: Boolean): Boolean {
+        if (unclassified || moveKind(p) != null) return true
+        val income = p.action == RuleAction.INCOME
+        if (!income && !SelfTransfer.isSendOut(p)) return false
+        // 분명한 것은 묻지 않고 적는다: 내 이름이 보이는 입금(내가 보낸 돈 — 보낸 통장은 그쪽 알림이 오면 채운다),
+        // 받는 통장이 분명한 내 이름 송금("토뱅 심비오", 배운 것), 이자·캐시백·환급 같은 수입
+        if (SelfTransfer.looksSelf(p, dao.settingsNow()?.ownerName) && (income || selfDestination(p) != null)) return false
+        if (income && Category.guessIncome(p.rawText + " " + p.label, p.amount, 0) == Category.INTEREST) return false
+        return true
+    }
 
     /**
      * 기억한 알림이면 전에 고른 대로 적고(또는 버리고), "물어보고 적기"면 비서의 짐작과 함께 확인함에 넣는다. 처리했으면 true.
@@ -3056,11 +3064,22 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
             if (remembered.kind == AskKind.IGNORE) return true
             // 확인한 이체의 다른 쪽이면 그쪽에 합친다 (두 번 적지 않게)
             if (absorbOwnMoveLocked(p)) return true
-            applyAskLocked(p, remembered.copy(from = remembered.from ?: (if (remembered.kind == AskKind.TRANSFER || remembered.kind == AskKind.SAVINGS) ownAccountOf(p, dao.accountsNow())?.id else null)), paired = false)
+            // 이 알림의 통장으로 빈 쪽을 채운다: 나간 돈이면 보낸 통장, 들어온 돈이면 받은 통장
+            val move = remembered.kind == AskKind.TRANSFER || remembered.kind == AskKind.SAVINGS
+            val own = if (move) ownAccountOf(p, dao.accountsNow())?.id else null
+            val g = when {
+                !move -> remembered
+                p.action == RuleAction.INCOME -> remembered.copy(to = remembered.to ?: own)
+                else -> remembered.copy(from = remembered.from ?: own)
+            }
+            applyAskLocked(p, g, paired = false)
             dao.saveNotifRule(rule.copy(count = rule.count + 1))
             return true
         }
-        if (s?.askFirst != true || !askable(p, unclassified)) return false
+        if (s?.askFirst != true) return false
+        val ask = askable(p, unclassified)
+        // 묻지 않아도 되는 내 이름 송금·입금도, 다른 쪽 알림을 묻고 있으면 그 질문과 짝짓는다 (아래)
+        if (!ask && !SelfTransfer.looksSelf(p, s.ownerName)) return false
         if (absorbOwnMoveLocked(p)) return true
         val raw = p.rawText.trim()
         val at = p.postedAt.epochSecond()
@@ -3084,6 +3103,19 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
                 if (otherAccount == null || otherAccount != mine?.id) {
                     val from = if (income) otherAccount else mine?.id
                     val to = if (income) (mine ?: newOwnAccountLocked(p))?.id else otherAccount
+                    // 두 알림에 같은 사람 이름(내 이름)이 보이면 분명한 내 통장끼리 이체: 묻지 않고 적고 그 이름을 기억한다
+                    val who = whoOf(p.label)
+                    if (who != null && who == whoOf(other.label) && from != null && to != null) {
+                        val merged = other.copy(rawText = (other.rawText + AskGuess.PAIR_SEP + raw).take(600))
+                        val g = AskGuess(AskKind.TRANSFER, from, to)
+                        applyAskLocked(merged.toParsed(), g, paired = true)
+                        dao.deleteReview(other)
+                        // 분명한 답이라 기억해 둔다 (다음 달 같은 송금은 같은 통장으로 — 금액마다 다르면 금액별로)
+                        if (other.pattern.isNotBlank()) rememberLocked(other, g.encode())
+                        // 이 이체를 적은 뒤에 (이름을 알게 되면 묻던 다른 것도 이체로 고친다)
+                        learnOwnerLocked(who)
+                        return true
+                    }
                     dao.updateReview(
                         other.copy(
                             guess = AskGuess(AskKind.TRANSFER, from, to, why = "나간 알림과 들어온 알림이 같은 금액이에요").encode(),
@@ -3094,6 +3126,8 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
                 }
             }
         }
+        // 묻지 않아도 되는 것이면 여기서 끝 (보통대로 적는다)
+        if (!ask) return false
         val guess = remembered?.copy(why = "전에 이렇게 골랐어요") ?: guessLocked(p, mine, accounts)
         dao.insertReviewItem(
             ReviewItemEntity(
@@ -3146,6 +3180,10 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
             return AskGuess(AskKind.TRANSFER, mine?.id, it, why = "전에 '${p.label}'에게 보낸 돈은 내 통장끼리 이체였어요")
         }
         namedOther(p, accounts, mine)?.let { return AskGuess(AskKind.TRANSFER, mine?.id, it.id, why = "알림에 '${it.name}'이 보여요") }
+        // "토뱅 심비오": 받는 은행에 내 통장이 있고 받는 사람이 남이라고 알 수 없으면
+        if (!someoneElse(p.label, SelfTransfer.names(dao.settingsNow()?.ownerName))) counterAccount(p, accounts, mine)?.let {
+            return AskGuess(AskKind.TRANSFER, mine?.id, it.id, why = "받는 은행이 '${it.name}'과 같아요")
+        }
         // 월급날 나누기: 계획한 저축·고정 지출·생활비와 같은 금액이면
         if (c != null) {
             val near = { a: Long -> a > 0 && kotlin.math.abs(a - p.amount) <= maxOf(1_000L, a / 100) }
@@ -3200,8 +3238,9 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
                 val from = g.from
                 val to = g.to
                 // 다른 쪽 통장 알림이 올 수 있으면 기다렸다가 합친다 (두 번 적지 않게)
-                val waitIn = to != null && accounts.firstOrNull { it.id == to }?.packageName != null && !paired && p.action != RuleAction.INCOME
-                val waitOut = from != null && accounts.firstOrNull { it.id == from }?.packageName != null && !paired && p.action == RuleAction.INCOME
+                // 다른 쪽 통장을 모르거나 그 통장 앱 알림이 올 수 있으면 기다린다 (오면 그 이체에 합친다)
+                val waitIn = !paired && p.action != RuleAction.INCOME && (to == null || accounts.firstOrNull { it.id == to }?.packageName != null)
+                val waitOut = !paired && p.action == RuleAction.INCOME && (from == null || accounts.firstOrNull { it.id == from }?.packageName != null)
                 val state = when { waitIn -> 1; waitOut -> 4; else -> 3 }
                 val label = if (g.kind == AskKind.SAVINGS || to?.let { id -> accounts.firstOrNull { it.id == id }?.let { a -> enumOr(a.type, AccountType.ETC).grows } } == true) BudgetChange.SAVE_IN else SELF_TRANSFER_LABEL
                 dao.insertEntry(moveEntry(label, from, to, state))
@@ -3231,6 +3270,8 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
         val paired = item.rawText.contains(AskGuess.PAIR_SEP) && AskGuess.decode(item.guess)?.kind == AskKind.TRANSFER && g.kind == AskKind.TRANSFER
         applyAskLocked(p, g, paired)
         dao.deleteReview(item)
+        // "내 통장끼리"라고 답한 송금의 사람 이름은 내 이름 (예금주) — 다음부터 묻지 않게
+        if (g.kind == AskKind.TRANSFER) whoOf(p.label)?.let { if (com.simbio.don.notify.SelfTransfer.PERSON.matches(it) && '*' !in it) learnOwnerLocked(it) }
         // 정산은 그때 그 기록에만 맞는 답이라 기억하지 않는다
         if (remember && item.pattern.isNotBlank() && g.kind != AskKind.SETTLE) rememberLocked(item, g.copy(why = "").encode())
     }
@@ -3336,6 +3377,31 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
         }
     }
 
+    /**
+     * 송금 알림에 적힌 받는(보낸) 쪽 은행("토뱅 심비오")의 내 통장 — 그 은행 앱에 이은 통장이나 이름에 은행 이름이 든 통장.
+     * 이 알림 앱의 통장([mine])은 빼고, 하나로 정해질 때만.
+     */
+    private fun counterAccount(p: ParsedPayment, accounts: List<AccountEntity>, mine: AccountEntity?): AccountEntity? {
+        val inst = com.simbio.don.notify.Banks.counter(p.rawText) ?: return null
+        val shown = accounts.filter { !it.hidden && it.id != mine?.id && enumOr(it.type, AccountType.ETC) != AccountType.CARD }
+        val byApp = shown.filter { a -> a.packageName != null && a.packageName in inst.packages }
+        if (byApp.size == 1) return byApp.single()
+        val word = inst.name.removeSuffix("은행").removeSuffix("뱅크").ifBlank { inst.name }
+        return shown.filter { a -> word in a.name || inst.labelWords.any { it in a.name } }.singleOrNull()
+    }
+
+    /** 내 이름으로 보낸 돈의 받는 내 통장이 분명하면 그 통장 (받는 은행이 적혀 있거나, 그 이름으로 한 통장에만 보냈거나, 알림에 통장이 보이거나) */
+    private suspend fun selfDestination(p: ParsedPayment): Long? {
+        val accounts = dao.accountsNow()
+        val mine = ownAccountOf(p, accounts)
+        counterAccount(p, accounts, mine)?.let { return it.id }
+        val key = moveKey(p.label)
+        if (!p.nameUnknown && key.isNotBlank()) {
+            dao.moveRulesNow().filter { it.key == key && it.side == "OUT" && it.fromAccountId == mine?.id }.mapNotNull { it.toAccountId }.distinct().singleOrNull()?.let { return it }
+        }
+        return namedOther(p, accounts, mine)?.id
+    }
+
     /** 사람 이름처럼 보이는데 내 이름이 아님 (남에게 보낸·남이 보낸 돈) */
     private fun someoneElse(label: String, names: List<String>): Boolean {
         val who = whoOf(label) ?: return false
@@ -3393,6 +3459,7 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
             val done = if (income) half.copy(toAccountId = half.toAccountId ?: mine?.id) else half.copy(accountId = half.accountId ?: mine?.id)
             dao.updateEntry(done.copy(moveState = 3, rawText = listOfNotNull(half.rawText, raw.ifBlank { null }).joinToString("\n").take(600)))
             learnMoveLocked(if (income) "IN" else "OUT", p.label, done.accountId, done.toAccountId, p.nameUnknown)
+            sameNameIsMineLocked(p.label, half.memo)
             return true
         }
 
@@ -3434,6 +3501,7 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
             )
             learnMoveLocked("OUT", if (income) opposite.label else p.label, from, to, if (income) opposite.nameUnknown else p.nameUnknown)
             learnMoveLocked("IN", if (income) p.label else opposite.label, from, to, if (income) p.nameUnknown else opposite.nameUnknown)
+            sameNameIsMineLocked(p.label, opposite.label)
             return true
         }
 
@@ -3442,14 +3510,18 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
         val learned = if (p.nameUnknown || key.isBlank()) emptyList() else dao.moveRulesNow().filter { r ->
             r.key == key && if (income) r.side == "IN" && (r.toAccountId == mine?.id) else r.side == "OUT" && r.fromAccountId == mine?.id
         }
+        val ownerSays = SelfTransfer.looksSelf(p, dao.settingsNow()?.ownerName)
+        // 받는 은행이 적혀 있고("토뱅 심비오") 받는 사람이 나면 그 은행의 내 통장 (배운 것보다 먼저 — 알림이 직접 알려 준 것)
+        val counter = if (ownerSays) counterAccount(p, accounts, mine) else null
         val other = when {
+            counter != null -> counter.id
             // 같은 이름으로 여러 통장에 보냈으면 어느 쪽인지 정하지 않고 다른 쪽 알림을 기다린다
             learned.isNotEmpty() -> learned.map { if (income) it.fromAccountId else it.toAccountId }.distinct().singleOrNull()
             else -> namedOther(p, accounts, mine)?.id
         }
         val known = learned.isNotEmpty() || other != null
         // 4. 내 이름·"내 계좌" 같은 말
-        val self = known || SelfTransfer.looksSelf(p, dao.settingsNow()?.ownerName)
+        val self = known || ownerSays
         if (!self) return false
         // 내 돈인데 그 앱이 아직 자산이 아니면 새 내 통장으로
         if (mine == null && accounts.isNotEmpty()) mine = newOwnAccountLocked(p)
@@ -3574,6 +3646,72 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
     }
 
     /** 내 이름 (예금주) 저장: 송금·입금 알림에 보이면 내 계좌끼리로 본다 */
+    /**
+     * 내 통장끼리 이체의 나간 쪽·들어온 쪽 알림에 같은 사람 이름이 보이면 그게 내 이름(예금주)이다
+     * (하나 "출금 500원 심비오" + 토스 "심비오 → 내 토스뱅크 통장").
+     */
+    private suspend fun sameNameIsMineLocked(a: String?, b: String?) {
+        val x = a?.let { whoOf(it) } ?: return
+        val y = b?.let { whoOf(it) } ?: return
+        if (x == y) learnOwnerLocked(x)
+    }
+
+    /** 내 이름을 하나 더 기억한다 (이미 있으면 그대로). 처음 알게 됐으면 그 이름으로 적힌 최근 기록·질문도 이체로 고친다 */
+    private suspend fun learnOwnerLocked(name: String) {
+        val n = name.trim()
+        if (!com.simbio.don.notify.SelfTransfer.PERSON.matches(n) || '*' in n) return
+        val s = dao.settingsNow() ?: return
+        val names = com.simbio.don.notify.SelfTransfer.names(s.ownerName)
+        if (names.any { it == n }) return
+        dao.saveSettings(s.copy(ownerName = (names + n).joinToString(", ").take(40)))
+        ownerLearnedLocked(n)
+    }
+
+    /**
+     * 내 이름을 막 알게 됐다: 그 전 사흘 안에 그 이름으로 적힌 송금(지출)·입금(수입)은 내 통장끼리 이체였다.
+     * 받는 은행이 적힌 송금("토뱅 심비오")은 그 은행의 내 통장으로, 아니면 다른 쪽 알림을 기다린다. 묻고 있던 것도 같게 적는다.
+     */
+    private suspend fun ownerLearnedLocked(name: String) {
+        val accounts = dao.accountsNow()
+        val recentFrom = (dao.maxEntryId()?.let { dao.entryNow(it)?.epochDay } ?: LocalDate.now().toEpochDay()) - MOVE_ABSORB_DAYS
+        dao.entriesBetweenNow(recentFrom, recentFrom + MOVE_ABSORB_DAYS * 2 + 1).forEach { e ->
+            if (e.source != EntrySource.NOTIFICATION.name || e.moveState != 0 || whoOf(e.label) != name) return@forEach
+            if (e.settleFor != null || e.owe || e.share != null || e.installmentId != null || e.incomeId != null) return@forEach
+            val p = e.toParsedOrNull()?.copy(rawText = e.rawText.orEmpty()) ?: return@forEach
+            val mine = accounts.firstOrNull { it.id == e.accountId }
+            when {
+                e.type == EntryType.SPEND.name && e.sentOut -> {
+                    val to = counterAccount(p, accounts, mine)
+                    dao.updateEntry(
+                        e.copy(
+                            type = EntryType.TRANSFER.name, label = SELF_TRANSFER_LABEL, memo = e.label, category = Category.ETC.name, sub = null,
+                            sentOut = false, toAccountId = to?.id, moveState = if (to?.packageName != null) 1 else 3, want = null, bucket = null,
+                        ),
+                    )
+                }
+                e.type == EntryType.INCOME.name -> dao.updateEntry(
+                    e.copy(type = EntryType.TRANSFER.name, label = SELF_TRANSFER_LABEL, memo = e.label, category = Category.ETC.name, sub = null, accountId = null, toAccountId = e.accountId, moveState = 4),
+                )
+            }
+        }
+        // 묻고 있던 것: 다른 쪽 통장이 분명할 때만(양쪽 알림을 짝지었거나 받는 은행이 적혀 있을 때) 바로 적고, 아니면 계속 묻는다
+        dao.reviewItemsNow().filter { it.reason == ReviewReason.ASK.name && whoOf(it.label) == name }.forEach { item ->
+            val p = item.toParsed()
+            val mine = ownAccountOf(p, accounts)
+            val g = AskGuess.decode(item.guess)
+            val paired = item.rawText.contains(AskGuess.PAIR_SEP)
+            val income = p.action == RuleAction.INCOME
+            val counter = if (income) null else counterAccount(p, accounts, mine)
+            // 입금은 내가 보낸 돈이라 바로 이체로 (보낸 통장은 그쪽 알림이 오면), 송금은 받는 통장이 분명할 때만
+            if (!income && !paired && counter == null) return@forEach
+            val move = if (income) AskGuess(AskKind.TRANSFER, g?.from?.takeIf { g.kind == AskKind.TRANSFER }, mine?.id)
+            else AskGuess(AskKind.TRANSFER, mine?.id, counter?.id ?: g?.to?.takeIf { g.kind == AskKind.TRANSFER })
+            applyAskLocked(p, move, paired = paired)
+            dao.deleteReview(item)
+            if (item.pattern.isNotBlank()) rememberLocked(item, move.encode())
+        }
+    }
+
     suspend fun saveOwnerName(name: String) = locked {
         val s = dao.settingsNow() ?: return@locked
         dao.saveSettings(s.copy(ownerName = name.trim().take(40).ifBlank { null }))

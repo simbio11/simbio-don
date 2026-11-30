@@ -99,3 +99,35 @@ object CreditCards {
     /** 카드사 이름에서 자산 이름과 견줄 말 ("KB국민카드" → "국민") */
     fun key(company: String): String = company.removeSuffix("카드").removePrefix("KB").removePrefix("NH").removePrefix("IBK").ifBlank { company }
 }
+
+/**
+ * 송금 알림의 받는(보낸) 쪽 은행 줄임말: "출금 10,000원 토뱅 심비오" = 토스뱅크의 심비오에게.
+ * 낱말 하나가 줄임말과 똑같을 때만 (가게 이름 "하나체크환급"의 "하나"는 아니다).
+ */
+object Banks {
+    private val SHORT = mapOf(
+        "토뱅" to "토스뱅크", "토스뱅크" to "토스뱅크", "토스" to "토스뱅크",
+        "카뱅" to "카카오뱅크", "카카오뱅크" to "카카오뱅크", "카카오" to "카카오뱅크",
+        "케뱅" to "케이뱅크", "케이뱅크" to "케이뱅크", "K뱅크" to "케이뱅크",
+        "국민" to "KB국민은행", "KB" to "KB국민은행", "국민은행" to "KB국민은행", "KB국민" to "KB국민은행",
+        "신한" to "신한은행", "신한은행" to "신한은행",
+        "우리" to "우리은행", "우리은행" to "우리은행",
+        "하나" to "하나은행", "하나은행" to "하나은행",
+        "농협" to "NH농협", "NH" to "NH농협", "농협은행" to "NH농협", "NH농협" to "NH농협",
+        "기업" to "IBK기업은행", "IBK" to "IBK기업은행", "기업은행" to "IBK기업은행",
+        "새마을" to "새마을금고", "MG" to "새마을금고", "새마을금고" to "새마을금고",
+        "우체국" to "우체국", "SC" to "SC제일은행", "제일" to "SC제일은행", "SC제일" to "SC제일은행",
+    )
+
+    /** 낱말이 은행 줄임말이면 그 은행 이름 */
+    fun of(word: String): String? = SHORT[word.trim()]
+
+    /** 알림 글에서 받는(보낸) 쪽 은행 */
+    fun counter(text: String): Institution? {
+        val words = text.split(Regex("""[\s,|/()\[\]<>:：·]+""")).map { it.trim() }.filter { it.isNotEmpty() }
+        val name = words.firstNotNullOfOrNull { of(it) } ?: return null
+        return Institutions.named(name)
+    }
+
+    val shortWords: Set<String> get() = SHORT.keys
+}

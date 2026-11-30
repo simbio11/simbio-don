@@ -13,10 +13,11 @@ import kotlin.test.assertTrue
  * 한 결제가 카드 앱·은행 앱·월렛 세 곳에서 오고, 은행은 가게 이름을 줄이거나 결제대행사(토스페이)·VAN만 적는다.
  */
 class HanaTextsTest {
+    private val toss = AppRule("viva.republica.toss", "토스")
     private val card = AppRule("com.hanaskcard.paycla", "하나Pay")
     private val bank = AppRule("com.kebhana.hanapush", "하나원큐")
     private val wallet = AppRule("com.samsung.android.spay", "삼성페이(삼성 월렛)")
-    private val rules = listOf(card, bank, wallet)
+    private val rules = listOf(card, bank, wallet, toss)
     private val t = LocalDateTime.of(2026, 11, 30, 5, 35)
 
     private fun parse(pkg: String, title: String, text: String): ParsedPayment =
@@ -103,4 +104,34 @@ class HanaTextsTest {
         // 같은 가게를 한쪽이 줄여 적은 것
         assertTrue(Merchants.same("코레일유통주식", "코레일유통주식회사"))
     }
+
+    @Test
+    fun `내 통장끼리 — 받는 은행 줄임말은 가게가 아니고, 이름은 사람, 토스 화살표는 내 이름`() {
+        val out = parse(bank.packageName, "맞춤 앱 알림", "출금 10,000원 토뱅    심비오     잔액 754,138원\n11/30 12:39 240-******-88507")
+        assertEquals("심비오", out.label)
+        assertEquals("토스뱅크", Banks.counter(out.rawText)?.name)
+        assertTrue(SelfTransfer.isSendOut(out))
+        assertTrue(SelfTransfer.looksSelf(out, "심비오"))
+        assertFalse(SelfTransfer.looksSelf(out, "김철수"))
+        val inn = parse(bank.packageName, "맞춤 앱 알림", "입금 1,000원 심비오        잔액 764,138원\n11/30 12:39 240-******-88507")
+        assertEquals(RuleAction.INCOME, inn.action)
+        assertEquals("심비오", inn.label)
+        assertNull(Banks.counter(inn.rawText))
+        val toss = parse("viva.republica.toss", "500원 입금", "심비오 → 내 토스뱅크 통장")
+        assertEquals(RuleAction.INCOME, toss.action)
+        assertEquals(500L, toss.amount)
+        assertEquals("심비오", toss.label)
+        // "○○ → 내 토스뱅크 통장"은 내 통장으로 들어왔다는 뜻 — 보낸 사람이 나인지는 이름으로만
+        assertFalse(SelfTransfer.looksSelf(toss, null))
+        assertTrue(SelfTransfer.looksSelf(toss, "심비오"))
+        val friend = parse("viva.republica.toss", "30,000원 입금", "김철수 → 내 토스뱅크 통장")
+        assertEquals("김철수", friend.label)
+        assertFalse(SelfTransfer.looksSelf(friend, "심비오"))
+        // 체크카드 캐시백은 은행 이름이 들어 있어도 받는 은행이 아니다
+        val cash = parse(bank.packageName, "맞춤 앱 알림", "입금 136원 하나체크환급  잔액 764,138원\n11/30 08:29 240-******-88507")
+        assertEquals("하나체크환급", cash.label)
+        assertNull(Banks.counter(cash.rawText))
+        assertEquals(com.simbio.don.budget.Category.INTEREST, com.simbio.don.budget.Category.guessIncome(cash.rawText, cash.amount, 0))
+    }
 }
+

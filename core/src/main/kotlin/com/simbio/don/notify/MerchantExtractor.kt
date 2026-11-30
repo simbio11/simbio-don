@@ -69,6 +69,8 @@ object MerchantExtractor {
         "이체", "송금", "자동이체", "타행이체", "당행이체", "계좌이체", "인터넷이체", "모바일이체", "오픈뱅킹", "보냄", "받음",
         // 회사 꼬리표·월렛의 덧말 ("보너스 포인트 적립 가능")
         "주식회사", "유한회사", "주식", "보너스", "결제완료", "결제됨",
+        // 하나은행 알림 제목 "맞춤 앱 알림"
+        "맞춤", "앱",
     )
 
     private fun isGeneric(w: String): Boolean {
@@ -159,6 +161,12 @@ object MerchantExtractor {
     }
 
     private fun words(s: String, appName: String): List<String> =
+        candidates(s, appName).let { l ->
+            // 송금 알림 "출금 10,000원 토뱅 심비오": 받는 은행 줄임말 뒤가 받는 사람
+            if (l.size > 1 && Banks.of(l[0]) != null) l.drop(1) else l
+        }
+
+    private fun candidates(s: String, appName: String): List<String> =
         tokens(s)
             // 카드사·은행·결제 앱 이름은 가게가 아니다
             .filterNot { it.endsWith("카드") || it.endsWith("은행") || it.endsWith("뱅크") || it.endsWith("페이") || it.endsWith("Pay") || it.endsWith("pay") }
