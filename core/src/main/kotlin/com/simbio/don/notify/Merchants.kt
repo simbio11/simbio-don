@@ -64,7 +64,8 @@ object Merchants {
 
     /** 알림 글에 적힌 결제대행사 이름 (없으면 null). VAN 출금은 "VAN" */
     fun findGateway(text: String): String? {
-        if (Regex("""\bVAN\b""").containsMatchIn(text)) return "VAN"
+        // \b는 JDK마다 한글을 글자로 보는지가 달라 쓰지 않는다 ("VAN출금"에서 VAN 뒤 한글은 낱말 끝)
+        if (Regex("""(?<![A-Za-z])VAN(?![A-Za-z])""").containsMatchIn(text)) return "VAN"
         val words = text.split(Regex("""[\s,|/()\[\]<>:：·]+""")).map { it.trim() }.filter { it.isNotEmpty() }
         // "체크카드·카드결제" 같은 일반 말은 이름으로 쓰지 않는다 (가게 모름이면 앱 이름으로)
         return words.firstOrNull { w -> clean(w).replace(" ", "").lowercase().let { it in GATEWAYS && it.length >= 3 && it !in PLAIN } }?.let { clean(it) }
