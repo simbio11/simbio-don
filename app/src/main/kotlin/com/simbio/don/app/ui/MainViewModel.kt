@@ -406,6 +406,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 배운 내 통장끼리 이체 */
     val moveRules = repo.moveRules.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     fun forgetMoveRule(id: Long) = viewModelScope.launch { repo.forgetMoveRule(id) }
+    fun forgetAccountWord(accountId: Long, rule: com.simbio.don.app.data.AccountWords.Rule) = viewModelScope.launch { repo.removeAccountWord(accountId, rule) }
 
     // ── AI 대화 (두 손가락으로 위로 밀면) ──
     private val harness = com.simbio.don.app.data.LedgerHarness(repo)
@@ -432,39 +433,57 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         chatLines.value = emptyList()
     }
 
-    /** 제안에 답하기: [apply]면 가계부에 넣고, 아니면 버린다 */
+    /** 제안에 답하기: [apply]면 반영하고, 아니면 버린다 */
     fun chatAnswer(p: com.simbio.don.app.ai.ChatLine.Proposal, apply: Boolean) = viewModelScope.launch {
         if (p.state != 0) return@launch
         val a = p.action
-        val ok = if (!apply) true else runCatching { applyAction(a) }.getOrElse { false }
-        chatLines.value = chatLines.value.map { if (it is com.simbio.don.app.ai.ChatLine.Proposal && it.action.id == a.id) it.copy(state = if (apply && ok) 1 else 2) else it }
-        if (apply && !ok) chatLines.value = chatLines.value + com.simbio.don.app.ai.ChatLine.Problem("그 기록을 찾지 못해 적용하지 못했어요")
-        agent.note(if (apply && ok) "사용자가 제안 '${a.summary}'을 적용했어요" else "사용자가 제안 '${a.summary}'을 적용하지 않았어요")
+        // 같은 제안을 두 번 누르지 않게 먼저 표시
+        chatLines.value = chatLines.value.map { if (it is com.simbio.don.app.ai.ChatLine.Proposal && it.action.id == a.id) it.copy(state = 3) else it }
+        val result: Result<String?> = if (!apply) Result.success(null) else runCatching { applyAction(a) }
+        val note = result.getOrNull()
+        val ok = apply && result.isSuccess && note != null
+        chatLines.value = chatLines.value.map { if (it is com.simbio.don.app.ai.ChatLine.Proposal && it.action.id == a.id) it.copy(state = if (ok) 1 else 2, note = note.orEmpty()) else it }
+        if (apply && !ok) {
+            val why = result.exceptionOrNull()?.message ?: "그 기록을 찾지 못했어요"
+            chatLines.value = chatLines.value + com.simbio.don.app.ai.ChatLine.Problem("적용하지 못했어요: $why")
+        }
+        agent.note(
+            if (ok) "사용자가 제안 '${a.summary}'을 적용했어요" + (note?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "")
+            else "사용자가 제안 '${a.summary}'을 적용하지 않았어요",
+        )
     }
 
-    private suspend fun applyAction(a: com.simbio.don.app.data.AgentAction): Boolean {
+    /** 제안 반영. 끝나면 사람이 읽을 한 줄 (못 했으면 null) */
+    private suspend fun applyAction(a: com.simbio.don.app.data.AgentAction): String? {
         when (a.kind) {
             com.simbio.don.app.data.AgentAction.Kind.ADD -> {
                 val type = a.type ?: com.simbio.don.budget.EntryType.SPEND
                 val cat = a.category ?: if (type == com.simbio.don.budget.EntryType.INCOME) com.simbio.don.budget.Category.OTHER_INCOME else com.simbio.don.budget.Category.ETC
-                save(EntryDraft(a.date ?: clock.value.toLocalDate(), a.amount ?: return false, a.label.orEmpty(), type, cat, "", false, accountId = a.accountId), null).join()
+                save(EntryDraft(a.date ?: clock.value.toLocalDate(), a.amount ?: return null, a.label.orEmpty(), type, cat, "", false, accountId = a.accountId, toAccountId = a.toAccountId), null).join()
+                return "적었어요"
             }
             com.simbio.don.app.data.AgentAction.Kind.EDIT -> {
-                val e = repo.entryNow(a.entryId ?: return false) ?: return false
+                val e = repo.entryNow(a.entryId ?: return null) ?: return null
                 val draft = EntryDraft(
                     a.date ?: java.time.LocalDate.ofEpochDay(e.epochDay), a.amount ?: e.amount, a.label ?: e.label,
                     a.type ?: runCatching { com.simbio.don.budget.EntryType.valueOf(e.type) }.getOrDefault(com.simbio.don.budget.EntryType.SPEND), a.category ?: com.simbio.don.budget.Category.of(e.category),
-                    e.memo, false, e.accountId, e.toAccountId, e.minuteOfDay, e.sub,
-                    share = e.share, people = e.people, owe = e.owe, want = e.want, bucket = e.bucket,
+                    e.memo, false, a.accountId ?: e.accountId, a.toAccountId ?: e.toAccountId, e.minuteOfDay, e.sub,
+                    share = e.share, people = e.people, owe = e.owe,
+                    want = when (a.want) { null -> e.want; -1 -> null; else -> a.want },
+                    bucket = when (a.bucket) { null -> e.bucket; -1 -> null; else -> a.bucket },
                 )
                 save(draft, e).join()
+                // 통장을 골랐으면 사용자가 고를 때와 같은 길로 (짐작 표시를 지우고 알림 끝자리를 그 통장으로 배운다)
+                a.accountId?.let { repo.chooseAccount(e.id, it) }
+                return "고쳤어요"
             }
             com.simbio.don.app.data.AgentAction.Kind.DELETE -> {
-                val e = repo.entryNow(a.entryId ?: return false) ?: return false
+                val e = repo.entryNow(a.entryId ?: return null) ?: return null
                 repo.deleteEntry(e)
+                return "지웠어요"
             }
+            com.simbio.don.app.data.AgentAction.Kind.CHANGE -> return (a.run ?: return null).invoke()
         }
-        return true
     }
 
     // ── 비서: 애매한 알림은 묻고 적기, 기억한 알림 ──

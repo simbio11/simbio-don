@@ -301,5 +301,13 @@ class MigrationTest {
         val db = helper.runMigrationsAndValidate("m25.db", 26, true, DonDatabase.MIGRATION_25_26)
         db.query("SELECT mergedFrom FROM entry").use { c -> c.moveToNext(); assertEquals("", c.getString(0)) }
     }
-}
 
+    @Test
+    fun v26에서_v27로_알림_글자_규칙_칸이_생긴다() {
+        helper.createDatabase("m26.db", 26).use { db ->
+            db.execSQL("INSERT INTO account (id, name, type, opening, sortOrder, hidden, tails) VALUES (1, '하나은행 생활비', 'BANK', 0, 0, 0, '')")
+        }
+        val db = helper.runMigrationsAndValidate("m26.db", 27, true, DonDatabase.MIGRATION_26_27)
+        db.query("SELECT words FROM account").use { c -> c.moveToNext(); assertEquals("", c.getString(0)) }
+    }
+}

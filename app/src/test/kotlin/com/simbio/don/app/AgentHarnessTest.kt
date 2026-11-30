@@ -128,7 +128,7 @@ class AgentHarnessTest {
         assertEquals("c1", results.results.single().callId)
         assertTrue(results.results.single().content.contains("\"count\":2"))
         assertTrue(seen[0].system.contains("2026-11-21"))
-        assertEquals(9, seen[0].tools.size)
+        assertTrue(seen[0].tools.size >= 25)
         assertEquals("기록 찾음 · 2건", lines.filterIsInstance<ChatLine.Tool>().first().title)
         assertEquals(1, lines.filterIsInstance<ChatLine.Proposal>().size)
         assertTrue(lines.last() is ChatLine.Bot)

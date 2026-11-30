@@ -1447,6 +1447,7 @@ class MainActivity : ComponentActivity() {
                 onBack = close,
                 moveRules = vm.moveRules.collectAsStateWithLifecycle().value,
                 onForgetMove = { vm.forgetMoveRule(it) },
+                onForgetWord = { id, r -> vm.forgetAccountWord(id, r) },
             )
             Overlay.BalanceFix -> com.simbio.don.app.ui.BalanceFixScreen(
                 unassignedSpend = unassignedSpend(vm.unassigned.collectAsStateWithLifecycle().value),

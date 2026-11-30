@@ -97,6 +97,11 @@ data class AccountEntity(
     val packageName: String? = null,
     /** 알려 준 카드·계좌 끝자리 ("c1234,a88507" — [com.simbio.don.notify.AccountHints]). 알림에 이 끝자리가 있으면 이 자산으로 적는다 */
     @ColumnInfo(defaultValue = "") val tails: String = "",
+    /**
+     * 알림 글자 규칙 ([AccountWords]): 알림에 이 말이 있으면 이 자산으로 적는다 (앱을 정하면 그 앱 알림에서만).
+     * 예: 토스 알림에 "하나은행"이 있으면 하나은행 생활비 통장. 사용자가 AI 대화나 비서에서 정한다
+     */
+    @ColumnInfo(defaultValue = "") val words: String = "",
 )
 
 /** 한 주기(월급날 ~ 다음 월급날 전날). 처음 설정 때 만들고, 그다음부터는 월급날마다 자동으로 만든다. */

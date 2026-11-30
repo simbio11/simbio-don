@@ -110,6 +110,8 @@ fun AutoLearnScreen(
     /** 배운 내 통장끼리 이체 */
     moveRules: List<com.simbio.don.app.data.MoveRuleEntity> = emptyList(),
     onForgetMove: (Long) -> Unit = {},
+    /** 알림 글자 → 통장 규칙 잊기 */
+    onForgetWord: (Long, com.simbio.don.app.data.AccountWords.Rule) -> Unit = { _, _ -> },
 ) {
     Column(Modifier.fillMaxSize().background(DonColors.Bg)) {
         BackBar("자동 기록 학습", onBack)
@@ -132,10 +134,10 @@ fun AutoLearnScreen(
             }
 
             // 이은 앱·카드·계좌
-            val linked = accounts.filter { !it.hidden && (it.packageName != null || AccountHints.parse(it.tails).isNotEmpty()) }
+            val linked = accounts.filter { !it.hidden && (it.packageName != null || AccountHints.parse(it.tails).isNotEmpty() || it.words.isNotBlank()) }
             Column(Modifier.fillMaxWidth().card().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("어느 앱·카드가 어느 통장인지", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = DonColors.Ink)
-                if (linked.isEmpty()) Text("아직 배운 게 없어요. \"어느 통장이에요?\"에 한 번 답하면 여기에 쌓여요.", fontSize = 12.sp, color = DonColors.InkMuted)
+                if (linked.isEmpty()) Text("아직 배운 게 없어요. \"어느 통장이에요?\"에 한 번 답하거나, AI 대화에서 \"토스 알림에 하나은행이 보이면 하나은행 생활비\"처럼 알려 주면 여기에 쌓여요.", fontSize = 12.sp, color = DonColors.InkMuted)
                 linked.forEach { a ->
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(a.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = DonColors.Ink)
@@ -143,6 +145,10 @@ fun AutoLearnScreen(
                             a.packageName?.let { FilterChip(selected = true, onClick = { onUnlinkApp(a.id) }, label = { Text("${appName(it)}  ✕", fontSize = 12.sp) }) }
                             AccountHints.parse(a.tails).forEach { t ->
                                 FilterChip(selected = true, onClick = { onForgetTail(a.id, t) }, label = { Text("${AccountHints.label(t)}  ✕", fontSize = 12.sp) })
+                            }
+                            com.simbio.don.app.data.AccountWords.parse(a.words).forEach { r ->
+                                val where = r.packageName?.let { appName(it) + " 알림에 " } ?: "알림에 "
+                                FilterChip(selected = true, onClick = { onForgetWord(a.id, r) }, label = { Text("$where'${r.word}'  ✕", fontSize = 12.sp) })
                             }
                         }
                     }

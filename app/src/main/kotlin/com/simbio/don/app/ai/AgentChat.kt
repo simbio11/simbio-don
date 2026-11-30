@@ -11,14 +11,14 @@ sealed interface ChatLine {
     /** AI가 가계부를 찾아본 것 — [sent]는 AI에게 보낸 결과 그대로 (눌러서 보기) */
     data class Tool(val name: String, val title: String, val sent: String, val failed: Boolean = false) : ChatLine
 
-    /** 고치기 제안 (적용·취소). [state]: 0 기다림, 1 적용함, 2 취소함 */
-    data class Proposal(val action: AgentAction, val state: Int = 0) : ChatLine
+    /** 고치기 제안 (적용·취소). [state]: 0 기다림, 1 적용함, 2 취소함, 3 적용하는 중. [note]는 적용한 뒤 한 줄 */
+    data class Proposal(val action: AgentAction, val state: Int = 0, val note: String = "") : ChatLine
     data class Problem(val text: String) : ChatLine
 }
 
 /**
  * AI 대화 한 판: 사용자 말 → AI → (도구 부름 → 하네스가 폰에서 돌림 → 결과 돌려줌)을 끝날 때까지 되풀이.
- * 도구는 [LedgerHarness]만 — 가계부를 바꾸는 도구는 없고 제안만 한다.
+ * 도구는 [LedgerHarness]만 — 바로 바꾸는 도구는 없고 제안만 한다 (사용자가 [적용]).
  */
 class AgentChat(
     private val harness: LedgerHarness,
@@ -82,7 +82,7 @@ class AgentChat(
     }
 
     companion object {
-        const val MAX_STEPS = 8
+        const val MAX_STEPS = 12
 
         fun title(name: String, out: String, failed: Boolean): String {
             if (failed) return "도구 오류: ${out.take(60)}"
@@ -94,8 +94,14 @@ class AgentChat(
                 "accounts" -> "자산 잔액 봄"
                 "categories" -> "분류 목록 봄"
                 "checkup" -> "비서 점검 봄"
-                "propose_add", "propose_edit", "propose_delete" -> "고칠 것 제안"
-                else -> name
+                "entry_detail" -> "기록 자세히 봄"
+                "months" -> "지난 달들 봄"
+                "settings" -> "설정 봄"
+                "schedules" -> "고정 지출·할부 봄"
+                "goals_and_plans" -> "목표·계획 봄"
+                "rules" -> "배운 규칙 봄"
+                "word_rule_preview" -> "맞는 알림 찾음 · ${count ?: "?"}건"
+                else -> if (name.startsWith("propose_")) "바꿀 것 제안" else name
             }
         }
     }

@@ -1709,6 +1709,8 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
         val text = p.rawText.ifBlank { p.label }
         val tail = com.simbio.don.notify.AccountHints.tail(text)
         tail?.let { t -> accounts.firstOrNull { t in com.simbio.don.notify.AccountHints.parse(it.tails) } }?.let { return Routed(it.id, false) }
+        // 사용자가 알려 준 글자 규칙 ("토스 알림에 하나은행이 보이면 하나은행 생활비")
+        AccountWords.match(accounts, text, p.packageName)?.let { return Routed(it.id, false) }
 
         suspend fun sure(a: AccountEntity): Routed {
             if (tail == null) return Routed(a.id, false)
@@ -1947,6 +1949,56 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
                 .forEach { dao.updateEntry(it.copy(accountId = accountId, acctGuess = false)); n++ }
         }
         n
+    }
+
+    // ── 알림 글자 → 자산 규칙 ([AccountWords]) ──
+
+    /** 알림 글자 규칙 (자산, 규칙) */
+    val accountWords: Flow<List<Pair<AccountEntity, AccountWords.Rule>>> = dao.accounts().map { l ->
+        l.filter { !it.hidden }.flatMap { a -> AccountWords.parse(a.words).map { a to it } }
+    }
+
+    /** 이 규칙에 맞는 최근 [days]일 기록 (이체 빼고, 알림에서 온 것만). 알림 글은 이 폰 안에서만 본다 */
+    suspend fun wordMatches(word: String, pkg: String?, days: Long = 60, today: LocalDate = LocalDate.now()): List<EntryEntity> {
+        val rule = AccountWords.Rule(AccountWords.clean(word), pkg)
+        if (rule.word.length < 2) return emptyList()
+        val since = today.minusDays(days).toEpochDay()
+        return dao.allEntriesNow().filter { e ->
+            e.epochDay >= since && e.type != EntryType.TRANSFER.name && e.rawText != null && rule.matches(e.rawText, e.packageName)
+        }
+    }
+
+    /**
+     * 알림 글자 규칙 더하기: 앞으로 이 글자가 든 알림(앱을 정하면 그 앱만)은 [accountId] 자산으로 적는다.
+     * 같은 규칙이 다른 자산에 있으면 옮기고, [fixDays]일 안의 맞는 기록과 아직 답하지 않은 질문의 짐작도 이 자산으로 고친다 (고친 수).
+     */
+    suspend fun addAccountWord(accountId: Long, word: String, pkg: String?, fixDays: Long = 60, today: LocalDate = LocalDate.now()): Int = locked {
+        val rule = AccountWords.Rule(AccountWords.clean(word), pkg?.trim()?.ifBlank { null })
+        require(rule.word.length >= 2) { "글자는 두 글자 이상" }
+        val all = dao.accountsNow()
+        val target = all.firstOrNull { it.id == accountId } ?: throw IllegalArgumentException("자산을 찾지 못했어요")
+        all.filter { it.id != accountId && AccountWords.parse(it.words).any { r -> r.packageName == rule.packageName && r.word.equals(rule.word, true) } }
+            .forEach { dao.saveAccount(it.copy(words = AccountWords.remove(it.words, rule))) }
+        dao.saveAccount(target.copy(words = AccountWords.add(target.words, rule)))
+        var n = 0
+        if (fixDays > 0) {
+            val since = today.minusDays(fixDays).toEpochDay()
+            dao.allEntriesNow().filter { e ->
+                e.epochDay >= since && e.type != EntryType.TRANSFER.name && e.rawText != null && rule.matches(e.rawText, e.packageName) &&
+                    (e.accountId != accountId || e.acctGuess)
+            }.forEach { dao.updateEntry(it.copy(accountId = accountId, acctGuess = false)); n++ }
+            dao.reviewItemsNow().filter { it.reason == ReviewReason.ASK.name && rule.matches(it.rawText, it.packageName) }.forEach { q ->
+                val g = AskGuess.decode(q.guess) ?: return@forEach
+                if (g.kind == AskKind.IGNORE) return@forEach
+                val next = if (q.action == RuleAction.INCOME.name) g.copy(to = accountId) else g.copy(from = accountId)
+                if (next != g) { dao.updateReview(q.copy(guess = next.encode())); n++ }
+            }
+        }
+        n
+    }
+
+    suspend fun removeAccountWord(accountId: Long, rule: AccountWords.Rule) = locked {
+        dao.accountsNow().firstOrNull { it.id == accountId }?.let { dao.saveAccount(it.copy(words = AccountWords.remove(it.words, rule))) }
     }
 
     private suspend fun accountFor(pkg: String?): Long? =
@@ -2362,6 +2414,18 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
         same.size
     }
 
+    /** 가게 이름 → 분류를 배우고, 같은 가게로 적힌 기록도 그 분류로 (고친 수) — AI 대화의 규칙 제안 */
+    suspend fun learnCategory(label: String, category: Category): Int = locked {
+        val key = CategoryGuesser.key(label)
+        require(key.isNotBlank()) { "가게 이름이 비었어요" }
+        learn(label, category)
+        val same = dao.allEntriesNow().filter { it.type != EntryType.INCOME.name && CategoryGuesser.key(it.label) == key && it.category != category.name }
+        dao.updateEntries(same.map { it.copy(category = category.name) })
+        same.size
+    }
+
+    suspend fun installmentsNow(): List<InstallmentEntity> = dao.allInstallments()
+
     /** 배운 가게 목록 (가게 이름 → 분류) */
     val learnedRules: Flow<List<CategoryRuleEntity>> = dao.categoryRules()
 
@@ -2548,7 +2612,7 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
     /** 카드값·현금·충전·저축이 어느 자산에서 어느 자산으로 가는지 (기록하지 않고 짐작만) */
     private suspend fun moveEnds(p: ParsedPayment, kind: com.simbio.don.notify.MoveKind): Pair<Long?, Long?> {
         val accounts = dao.accountsNow().filter { !it.hidden }
-        val mine = accounts.firstOrNull { it.packageName == p.packageName }
+        val mine = AccountWords.match(accounts, p.rawText.ifBlank { p.label }, p.packageName) ?: accounts.firstOrNull { it.packageName == p.packageName }
         val mineType = mine?.let { enumOr(it.type, AccountType.ETC) }
         val text = p.rawText + " " + p.label
         val main = mainAccount()
@@ -3344,6 +3408,7 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
         com.simbio.don.notify.AccountHints.tail(p.rawText.ifBlank { p.label })?.let { t ->
             shown.firstOrNull { t in com.simbio.don.notify.AccountHints.parse(it.tails) }?.let { return it }
         }
+        AccountWords.match(shown, p.rawText.ifBlank { p.label }, p.packageName)?.let { return it }
         return shown.firstOrNull { it.packageName == p.packageName }
     }
 

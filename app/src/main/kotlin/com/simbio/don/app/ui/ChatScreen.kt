@@ -111,7 +111,7 @@ fun ChatPanel(
         }
         AnimatedVisibility(full || lines.isEmpty()) {
             Text(
-                "가계부 기록(날짜·금액·이름·분류·통장 이름)을 도구로 찾아봐요. 알림 원문·메모·캘린더는 안 보내요. 고치기는 [적용]을 눌러야 해요.",
+                "기록·자산·예산·규칙·설정을 도구로 찾아보고 바꿀 것을 제안해요. 알림 원문·메모·끝자리·캘린더는 안 보내요. 바꾸기는 [적용]을 눌러야 해요.",
                 fontSize = 11.sp,
                 color = DonColors.InkMuted,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
@@ -226,10 +226,13 @@ private fun ChatRow(line: ChatLine, onAnswer: (ChatLine.Proposal, Boolean) -> Un
             Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(DonColors.RealSurface).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            val k = when (line.action.kind) {
-                AgentAction.Kind.ADD -> "적기"
-                AgentAction.Kind.EDIT -> "고치기"
-                AgentAction.Kind.DELETE -> "지우기"
+            val k = line.action.title.ifBlank {
+                when (line.action.kind) {
+                    AgentAction.Kind.ADD -> "적기"
+                    AgentAction.Kind.EDIT -> "고치기"
+                    AgentAction.Kind.DELETE -> "지우기"
+                    AgentAction.Kind.CHANGE -> "바꾸기"
+                }
             }
             Text("제안 · $k", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = DonColors.Real)
             Text(line.action.summary, fontSize = 14.sp, color = DonColors.Ink)
@@ -238,7 +241,8 @@ private fun ChatRow(line: ChatLine, onAnswer: (ChatLine.Proposal, Boolean) -> Un
                     SmallButton(onClick = { onAnswer(line, true) }) { Text("적용") }
                     SubButton(onClick = { onAnswer(line, false) }, containerColor = DonColors.Surface) { Text("취소") }
                 }
-                1 -> Text("✓ 적용했어요", fontSize = 12.sp, color = DonColors.Good)
+                1 -> Text("✓ " + line.note.ifBlank { "적용했어요" }, fontSize = 12.sp, color = DonColors.Good)
+                3 -> Text("적용하는 중…", fontSize = 12.sp, color = DonColors.InkMuted)
                 else -> Text("적용하지 않았어요", fontSize = 12.sp, color = DonColors.InkMuted)
             }
         }
