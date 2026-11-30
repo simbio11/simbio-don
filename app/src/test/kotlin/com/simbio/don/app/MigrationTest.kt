@@ -292,5 +292,14 @@ class MigrationTest {
         val db = helper.runMigrationsAndValidate("m24.db", 25, true, DonDatabase.MIGRATION_24_25)
         db.query("SELECT monthlyPlaces FROM settings").use { c -> c.moveToNext(); assertEquals(com.simbio.don.app.data.MONTHLY_DEFAULT, c.getString(0)) }
     }
+
+    @Test
+    fun v25에서_v26으로_합친_알림_칸이_생긴다() {
+        helper.createDatabase("m25.db", 25).use { db ->
+            db.execSQL("INSERT INTO entry (id, epochDay, amount, label, type, source) VALUES (1, 20787, 1800, '코레일유통', 'SPEND', 'NOTIFICATION')")
+        }
+        val db = helper.runMigrationsAndValidate("m25.db", 26, true, DonDatabase.MIGRATION_25_26)
+        db.query("SELECT mergedFrom FROM entry").use { c -> c.moveToNext(); assertEquals("", c.getString(0)) }
+    }
 }
 

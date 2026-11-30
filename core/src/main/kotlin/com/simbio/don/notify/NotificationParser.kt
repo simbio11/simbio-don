@@ -36,6 +36,9 @@ sealed interface ParseResult {
 object NotificationParser {
     private val AMOUNT = Regex("""(\d{1,3}(?:,\d{3})+|\d+)\s*원""")
 
+    /** "₩1,800 결제 완료" (삼성 월렛)처럼 "원" 없이 ₩만 붙은 금액 */
+    private val WON_SIGN = Regex("""[₩￦]\s*(\d{1,3}(?:,\d{3})+|\d+)""")
+
     /** 이 단어가 금액 바로 앞에 있으면 결제 금액이 아니다 */
     private val NON_PAYMENT_PREFIXES = listOf("잔액", "잔고", "누적", "한도", "포인트", "적립", "잔여", "가능금액", "가능 금액", "출금가능", "남은")
 
@@ -63,7 +66,15 @@ object NotificationParser {
         val merchant = MerchantExtractor.extract(n.title, n.text, rule.displayName, rule.merchantSpot)
         val raw = listOf(n.title, n.text).filter { it.isNotBlank() }.joinToString("\n")
         val exchange = act == RuleAction.EXCHANGE
-        val label = if (exchange) fallbackLabel(rule.displayName, act, foreign) else merchant.ifBlank { fallbackLabel(rule.displayName, act, foreign) }
+        // 가게 대신 결제대행사(토스페이)·VAN만 적혀 있으면 그 이름으로 (가게는 모름 — 다른 앱 알림이 오면 그 가게로)
+        val gateway = if (merchant.isBlank() && !exchange) Merchants.findGateway(body) else null
+        val label = when {
+            exchange -> fallbackLabel(rule.displayName, act, foreign)
+            merchant.isNotBlank() -> merchant
+            gateway == "VAN" -> "체크카드 결제"
+            gateway != null && act == RuleAction.SPEND -> "$gateway 결제"
+            else -> fallbackLabel(rule.displayName, act, foreign)
+        }
         val payment = ParsedPayment(
             n.packageName, act, amount, label.take(40), n.postedAt, raw, merchant.isBlank() && !exchange,
             foreign = foreign,
@@ -104,7 +115,7 @@ object NotificationParser {
             val v = m.groupValues[1].replace(",", "").toLongOrNull() ?: return false
             return v > 0 && NON_PAYMENT_PREFIXES.none { it in before } && v != balance
         }
-        val v = ACTION_AMOUNT.findAll(text).firstOrNull(::ok) ?: AMOUNT.findAll(text).firstOrNull(::ok)
+        val v = ACTION_AMOUNT.findAll(text).firstOrNull(::ok) ?: AMOUNT.findAll(text).firstOrNull(::ok) ?: WON_SIGN.findAll(text).firstOrNull(::ok)
         return v?.groupValues?.get(1)?.replace(",", "")?.toLongOrNull()
             // 잔액과 같은 숫자밖에 없으면 (잔액 없이 금액만 온 알림을 잘못 본 것) 그래도 그 숫자
             ?: AMOUNT.findAll(text).firstOrNull { m ->

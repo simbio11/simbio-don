@@ -74,7 +74,7 @@ object Backup {
             o.putOpt("installmentNo", x.installmentNo); o.putOpt("incomeId", x.incomeId)
             o.putOpt("share", x.share); o.putOpt("people", x.people); o.putOpt("settleFor", x.settleFor); o.put("owe", x.owe)
             o.putOpt("fxText", x.fxText); o.put("fxGuess", x.fxGuess); o.put("linkState", x.linkState); o.put("acctGuess", x.acctGuess)
-            o.putOpt("want", x.want); o.put("moveState", x.moveState); o.putOpt("bucket", x.bucket)
+            o.putOpt("want", x.want); o.put("moveState", x.moveState); o.putOpt("bucket", x.bucket); o.put("mergedFrom", x.mergedFrom)
         })
         put("reviews", arr(d.reviews) { o, x ->
             o.put("id", x.id); o.put("packageName", x.packageName); o.put("action", x.action); o.put("amount", x.amount)
@@ -208,7 +208,8 @@ object Backup {
                         o.strOrNull("installmentNo"), o.longOrNull("incomeId"), share = o.longOrNull("share"),
                         people = o.intOrNull("people"), settleFor = o.longOrNull("settleFor"), owe = o.optBoolean("owe", false),
                         fxText = o.strOrNull("fxText"), fxGuess = o.optBoolean("fxGuess", false), linkState = o.optInt("linkState", 0), acctGuess = o.optBoolean("acctGuess", false),
-                        want = o.intOrNull("want"), moveState = o.optInt("moveState", 0), bucket = o.intOrNull("bucket"))
+                        want = o.intOrNull("want"), moveState = o.optInt("moveState", 0), bucket = o.intOrNull("bucket"),
+                        mergedFrom = o.optString("mergedFrom", ""))
                 },
                 reviews = list(root, "reviews") { o ->
                     ReviewItemEntity(o.getLong("id"), o.getString("packageName"), o.getString("action"), o.getLong("amount"),

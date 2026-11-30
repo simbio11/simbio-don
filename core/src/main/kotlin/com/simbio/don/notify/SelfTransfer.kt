@@ -13,11 +13,27 @@ import java.time.LocalDateTime
 object SelfTransfer {
     val WINDOW: Duration = Duration.ofMinutes(15)
 
-    private val SEND_WORDS = listOf("이체", "송금", "보냈", "보냄", "보내기", "출금")
+    /** 이 말이 있으면 송금·이체 */
+    private val SEND_WORDS = listOf("이체", "송금", "보냈", "보냄", "보내기")
     private val SELF_WORDS = listOf("내 계좌", "내계좌", "내 통장", "내통장", "본인 계좌", "본인계좌", "본인이체", "본인 이체", "나에게", "내 다른 계좌")
 
-    /** 송금·이체로 나간 알림 (카드 결제가 아니라) */
-    fun isSendOut(p: ParsedPayment): Boolean = p.action == RuleAction.SPEND && SEND_WORDS.any { it in p.rawText }
+    /**
+     * 송금·이체로 나간 알림 (카드 결제가 아니라). 은행의 그냥 "출금"은 받는 쪽이 사람 이름일 때만 송금으로 본다 —
+     * 체크카드 결제도 은행 앱에는 "출금 1,800원 코레일유통주식"처럼 와서, 가게·결제대행사(토스페이·VAN)면 결제다.
+     */
+    fun isSendOut(p: ParsedPayment): Boolean =
+        p.action == RuleAction.SPEND && (SEND_WORDS.any { it in p.rawText } || ("출금" in p.rawText && looksPerson(p)))
+
+    /** 받는(보낸) 쪽이 사람 이름 같은지 (가게·회사·결제대행사가 아니라) */
+    fun looksPerson(p: ParsedPayment): Boolean {
+        if (p.nameUnknown) return false
+        val who = p.label.trim().removeSuffix("님")
+        return PERSON.matches(who) && !Merchants.isGateway(who) &&
+            com.simbio.don.budget.CategoryGuesser.guess(who) == com.simbio.don.budget.Category.ETC &&
+            BUSINESS_ENDINGS.none { who.endsWith(it) }
+    }
+
+    private val BUSINESS_ENDINGS = listOf("마트", "상사", "식당", "약국", "병원", "의원", "점", "몰", "샵", "센터", "스토어", "마켓", "유통", "페이", "카드", "은행")
 
     /** 사람 이름처럼 보이는 것 (한글 2~4자, 가운데를 가린 "김*수") */
     val PERSON = Regex("""^[가-힣][가-힣*]{1,3}$""")

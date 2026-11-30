@@ -2462,7 +2462,8 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
             return@locked
         }
         // 할부 첫 기록은 산 금액 전체로 견준다 (다른 앱에 온 같은 결제 알림과 짝이 맞게)
-        val recent = recentEntries.mapNotNull { e ->
+        // 이 앱 알림을 이미 합친 기록은 빼고 (같은 앱이 또 알렸으면 다른 결제 — 같은 가게에서 같은 금액을 두 번 산 것)
+        val recent = recentEntries.filter { e -> parsed == null || parsed.packageName !in e.mergedFrom.split(',') }.mapNotNull { e ->
             e.toParsedOrNull()?.let { p ->
                 val total = e.installmentId?.let { dao.installment(it)?.total }
                 (if (total != null) p.copy(amount = total) else p) to e.id
@@ -3667,6 +3668,21 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
     }
 
     /** 가게 이름이 아니라 앱·결제 수단 이름이라 더 나은 이름이 오면 바꿀 것 ("카카오페이", "토스", "송금") */
+    /**
+     * 같은 돈을 알린 새 알림의 가게 이름이 지금 기록 이름보다 나은지:
+     * 지금 이름이 흐릿하고(앱 이름·결제대행사) 새 이름은 또렷하거나, 둘 다 또렷한데 지금 것은 은행 앱이 적은 것이고 새 것은 카드·페이 앱 것.
+     */
+    private fun betterName(e: EntryEntity, oldApp: String?, p: ParsedPayment, newApp: String?): Boolean {
+        if (p.label.isBlank() || p.nameUnknown || com.simbio.don.notify.Merchants.isGateway(p.label)) return false
+        if (genericLabel(e.copy(label = p.label, nameUnknown = false), newApp)) return false
+        if (genericLabel(e, oldApp) || com.simbio.don.notify.Merchants.isGateway(e.label)) return true
+        if (com.simbio.don.notify.Merchants.same(e.label, p.label)) return p.label.length > e.label.length
+        val bank = com.simbio.don.notify.InstitutionKind.BANK
+        val oldBank = com.simbio.don.notify.Institutions.all.any { it.kind == bank && e.packageName in it.packages }
+        val newBank = com.simbio.don.notify.Institutions.all.any { it.kind == bank && p.packageName in it.packages }
+        return oldBank && !newBank
+    }
+
     private fun genericLabel(e: EntryEntity, displayName: String?): Boolean {
         if (e.nameUnknown) return true
         val k = CategoryGuesser.key(e.label)
@@ -3692,8 +3708,13 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
      * 둘 다 확실한데 서로 다른 자산이면 진짜 두 번 낸 것일 수 있어 합치지 않는다 (확인함으로).
      */
     private suspend fun mergeDuplicateLocked(p: ParsedPayment, entryId: Long): Boolean {
-        val e = dao.entryNow(entryId) ?: return false
-        if (e.type == EntryType.TRANSFER.name) return false
+        val e0 = dao.entryNow(entryId) ?: return false
+        if (e0.type == EntryType.TRANSFER.name) return false
+        if (p.packageName in e0.mergedFrom.split(',')) return false
+        // 카드 앱은 "취소", 은행 앱은 "입금"으로 같은 환불을 알린다: 입금으로 먼저 적었으면 환불로
+        val e = if (p.action == RuleAction.REFUND && e0.type == EntryType.INCOME.name) {
+            e0.copy(type = EntryType.REFUND.name, category = CategoryGuesser.guess(e0.label, learned()).name)
+        } else e0
         val accounts = dao.accountsNow().filter { !it.hidden }
         val newApp = accounts.firstOrNull { it.packageName == p.packageName }
         val oldApp = accounts.firstOrNull { it.packageName == e.packageName }
@@ -3715,16 +3736,24 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
             newSure != null && !oldSure -> updated = updated.copy(accountId = newSure, acctGuess = false)
             newSure != null && oldSure && newSure != e.accountId -> return false
         }
-        // 이름: 앞 기록이 앱 이름처럼 흐릿하면 새 알림의 가게 이름으로
+        // 이름: 더 정확한 쪽으로 — 앞 기록이 앱 이름·결제대행사(토스페이·VAN)처럼 흐릿하거나,
+        // 은행 앱이 가게 이름을 줄여 적었고(코레일유통주식) 카드·월렛 앱이 가게를 제대로 적었으면 그쪽
         val rules = dao.appRulesNow().associateBy { it.packageName }
-        if (genericLabel(e, rules[e.packageName]?.displayName) && p.label.isNotBlank() && !p.nameUnknown) {
-            val tmp = e.copy(label = p.label, nameUnknown = false)
-            if (!genericLabel(tmp, rules[p.packageName]?.displayName)) {
-                val guess = CategoryGuesser.guess(p.label, learned())
-                updated = updated.copy(label = p.label.take(40), nameUnknown = false, category = if (e.category == Category.ETC.name && guess != Category.ETC && e.type != EntryType.INCOME.name) guess.name else updated.category)
-            }
+        if (betterName(e, rules[e.packageName]?.displayName, p, rules[p.packageName]?.displayName)) {
+            val learnedCats = learned()
+            val oldGuess = CategoryGuesser.guess(e.label, learnedCats)
+            val guess = CategoryGuesser.guess(p.label, learnedCats)
+            // 분류는 앞 이름으로 짐작만 했던 것(사용자가 고르지 않은 것)일 때만 새 이름으로
+            val auto = e.category == Category.ETC.name || e.category == oldGuess.name
+            updated = updated.copy(
+                label = p.label.take(40),
+                nameUnknown = false,
+                category = if (auto && guess != Category.ETC && e.type != EntryType.INCOME.name) guess.name else updated.category,
+            )
         }
-        if (updated != e) dao.updateEntry(updated)
+        // 어느 앱 알림을 합쳤는지 (같은 앱이 또 알리면 다른 결제로)
+        updated = updated.copy(mergedFrom = (e.mergedFrom.split(',').filter { it.isNotBlank() } + p.packageName).distinct().joinToString(","))
+        if (updated != e0) dao.updateEntry(updated)
         // 끝자리 기억: 두 알림의 끝자리 모두 정해진 자산 것으로 (체크카드 끝자리는 그 통장 것)
         updated.accountId?.let { id ->
             if (!updated.acctGuess) {

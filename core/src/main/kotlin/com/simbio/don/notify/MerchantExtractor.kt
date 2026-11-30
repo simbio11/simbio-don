@@ -67,6 +67,8 @@ object MerchantExtractor {
         "출금가능", "이용가능", "가능", "잔고", "입출금", "보통예금", "저축예금", "입출금통장",
         // 송금 알림의 "이체 출금 50,000원 홍길동"에서 받는 사람(홍길동)을 고르게
         "이체", "송금", "자동이체", "타행이체", "당행이체", "계좌이체", "인터넷이체", "모바일이체", "오픈뱅킹", "보냄", "받음",
+        // 회사 꼬리표·월렛의 덧말 ("보너스 포인트 적립 가능")
+        "주식회사", "유한회사", "주식", "보너스", "결제완료", "결제됨",
     )
 
     private fun isGeneric(w: String): Boolean {
@@ -88,7 +90,14 @@ object MerchantExtractor {
         return t.isEmpty() || t in GENERIC
     }
 
+    /** 가게 이름 (회사 꼬리표를 떼고 알려진 이름으로, 결제대행사만 있으면 빈 문자열) */
     fun extract(title: String, text: String, appName: String = "", spot: MerchantSpot? = null): String {
+        val raw = rawExtract(title, text, appName, spot)
+        if (raw.isBlank() || Merchants.isGateway(raw)) return ""
+        return Merchants.display(raw).take(40)
+    }
+
+    private fun rawExtract(title: String, text: String, appName: String, spot: MerchantSpot?): String {
         spot?.let { at(title, text, appName, it) }?.let { return it }
         val all = listOf(title, text).filter { it.isNotBlank() }.joinToString("\n")
         NAME_TAG.find(all)?.let { m -> words(m.groupValues[1], appName).takeIf { it.isNotEmpty() }?.let { return it.take(2).joinToString(" ").take(40) } }
@@ -155,6 +164,8 @@ object MerchantExtractor {
             .filterNot { it.endsWith("카드") || it.endsWith("은행") || it.endsWith("뱅크") || it.endsWith("페이") || it.endsWith("Pay") || it.endsWith("pay") }
             .map { w -> SUFFIXES.fold(w) { acc, sw -> if (acc.endsWith(sw) && acc.length > sw.length) acc.removeSuffix(sw) else acc } }
             .map(::clean)
-            .filter { it.length >= 2 && !isGeneric(it) && it.any { ch -> ch.isLetter() } }
+            // 회사 꼬리표만 남은 것("주식회사")·결제대행사(KG이니시스·VAN출금)는 가게가 아니다
+            .map { Merchants.clean(it) }
+            .filter { it.length >= 2 && !isGeneric(it) && it.any { ch -> ch.isLetter() } && !Merchants.isGateway(it) }
             .filter { appName.isBlank() || it != appName }
 }
