@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -71,6 +72,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             runCatching { repo.tidyUp(now.toLocalDate()) }
         }
         refreshWeather()
+        pcSchedule()
         // 해외 결제가 있으면 오늘 환율 (켜 둔 때만)
         viewModelScope.launch { runCatching { com.simbio.don.app.fx.FxRates.refreshIfNeeded(getApplication()) } }
     }
@@ -210,7 +212,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             if (draft.owe != existing.owe) repo.autoMatch()
         }
+        pcSchedule()
     }
+
+    // ── PC로 보내기 (생활관리 데스크탑, 켤 때만) — 앱을 열 때마다·기록할 때 (pc/PcAuto, 자동은 2분에 한 번까지) ──
+    private fun pcSchedule(force: Boolean = false, wait: Long = 3_000) =
+        com.simbio.don.app.pc.PcAuto.trigger(getApplication(), force, wait)
+
+    /** 앱 화면으로 돌아올 때마다 (MainActivity.onResume) */
+    fun pcOnResume() = pcSchedule(wait = 1_500)
+
+    /** 설정의 '지금 보내기' */
+    fun pcSendNow() = pcSchedule(force = true, wait = 0)
 
     suspend fun lastMonthReport() = withContext(Dispatchers.Default) { repo.lastMonthReport() }
 
@@ -453,14 +466,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
-    /** 제안 반영. 끝나면 사람이 읽을 한 줄 (못 했으면 null) */
+    /** 제안 반영. 끝나면 덧붙일 한 줄 (없으면 빈 글, 못 했으면 null) */
     private suspend fun applyAction(a: com.simbio.don.app.data.AgentAction): String? {
         when (a.kind) {
             com.simbio.don.app.data.AgentAction.Kind.ADD -> {
                 val type = a.type ?: com.simbio.don.budget.EntryType.SPEND
                 val cat = a.category ?: if (type == com.simbio.don.budget.EntryType.INCOME) com.simbio.don.budget.Category.OTHER_INCOME else com.simbio.don.budget.Category.ETC
                 save(EntryDraft(a.date ?: clock.value.toLocalDate(), a.amount ?: return null, a.label.orEmpty(), type, cat, "", false, accountId = a.accountId, toAccountId = a.toAccountId), null).join()
-                return "적었어요"
+                return ""
             }
             com.simbio.don.app.data.AgentAction.Kind.EDIT -> {
                 val e = repo.entryNow(a.entryId ?: return null) ?: return null
@@ -475,12 +488,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 save(draft, e).join()
                 // 통장을 골랐으면 사용자가 고를 때와 같은 길로 (짐작 표시를 지우고 알림 끝자리를 그 통장으로 배운다)
                 a.accountId?.let { repo.chooseAccount(e.id, it) }
-                return "고쳤어요"
+                return ""
             }
             com.simbio.don.app.data.AgentAction.Kind.DELETE -> {
                 val e = repo.entryNow(a.entryId ?: return null) ?: return null
                 repo.deleteEntry(e)
-                return "지웠어요"
+                return ""
             }
             com.simbio.don.app.data.AgentAction.Kind.CHANGE -> return (a.run ?: return null).invoke()
         }

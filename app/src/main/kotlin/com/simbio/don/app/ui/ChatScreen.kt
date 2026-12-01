@@ -241,7 +241,7 @@ private fun ChatRow(line: ChatLine, onAnswer: (ChatLine.Proposal, Boolean) -> Un
                     SmallButton(onClick = { onAnswer(line, true) }) { Text("적용") }
                     SubButton(onClick = { onAnswer(line, false) }, containerColor = DonColors.Surface) { Text("취소") }
                 }
-                1 -> Text("✓ " + line.note.ifBlank { "적용했어요" }, fontSize = 12.sp, color = DonColors.Good)
+                1 -> Text("✓ 적용했어요" + line.note.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty(), fontSize = 12.sp, color = DonColors.Good)
                 3 -> Text("적용하는 중…", fontSize = 12.sp, color = DonColors.InkMuted)
                 else -> Text("적용하지 않았어요", fontSize = 12.sp, color = DonColors.InkMuted)
             }
