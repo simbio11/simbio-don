@@ -251,6 +251,27 @@ class CalendarRepoTest {
     }
 
     @Test
+    fun `0_43 앱 안 일정을 구글로 옮길 입력 — 시각·끝·반복·알림이 그대로, 예산도 새 일정 id로`() = runTest {
+        val local = repo.saveAppEvent(null, com.simbio.don.app.calendar.EventDraft("필라테스", d(10, 28), 19 * 60, repeat = com.simbio.don.cal.Repeat.WEEKLY, reminder = 30))
+        val a = repo.appEventsNow().single()
+        val draft = com.simbio.don.app.calendar.LocalCalendar.draftOf(a)
+        assertEquals("필라테스", draft.title)
+        assertEquals(d(10, 28), draft.startDate)
+        assertEquals(19 * 60, draft.startMinute)
+        assertEquals(20 * 60, draft.endMinute)
+        assertEquals(com.simbio.don.cal.Repeat.WEEKLY, draft.repeat)
+        assertEquals(30, draft.reminder)
+        // 하루 종일은 끝 시각 없이
+        val allDay = com.simbio.don.app.calendar.LocalCalendar.draftOf(a.copy(startMinute = null, endMinute = null))
+        assertTrue(allDay.allDay)
+        assertNull(allDay.endMinute)
+
+        val plan = repo.budgetForEvent(local, "필라테스", d(10, 28), 20_000)
+        repo.repointPlans(local, 501)
+        assertEquals(501L, repo.planNow(plan)!!.eventId)
+    }
+
+    @Test
     fun `썼어요 뒤에 또 이으면 더한다 (2차)`() = runTest {
         val id = repo.budgetForEvent(11, "팀 회식", d(10, 27), 50_000)
         assertEquals(Category.FOOD.name, repo.planNow(id)!!.category)

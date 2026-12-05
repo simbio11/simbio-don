@@ -2993,6 +2993,12 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
         dao.plansNow().filter { it.eventId == eventId && it.open }.forEach { dao.deletePlan(it.id) }
     }
 
+    /** 일정이 다른 캘린더로 옮겨 가면 (앱 안 → 구글) 그 일정에 이은 계획도 새 일정 id로 */
+    suspend fun repointPlans(from: Long, to: Long) {
+        if (from == to) return
+        dao.plansNow().filter { it.eventId == from }.forEach { dao.savePlan(it.copy(eventId = to)) }
+    }
+
     /** 일정 날을 옮기면 그 일정의 안 쓴 예산도 같은 날로 */
     suspend fun movePlansOfEvent(eventId: Long, from: LocalDate, to: LocalDate) {
         if (from == to) return

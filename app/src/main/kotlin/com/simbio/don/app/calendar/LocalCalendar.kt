@@ -47,4 +47,17 @@ object LocalCalendar {
         repeat = d.repeat.name,
         reminder = d.reminder,
     )
+
+    /** 앱 안 일정 → 폰 캘린더(구글)에 넣을 입력 (옮길 때) */
+    fun draftOf(a: AppEventEntity) = EventDraft(
+        title = a.title,
+        startDate = LocalDate.ofEpochDay(a.startEpochDay),
+        startMinute = a.startMinute,
+        endDate = LocalDate.ofEpochDay(maxOf(a.endEpochDay, a.startEpochDay)),
+        endMinute = if (a.startMinute == null) null else a.endMinute ?: minOf(a.startMinute + 60, 24 * 60 - 1),
+        location = a.location,
+        memo = a.memo,
+        repeat = Repeat.of(a.repeat),
+        reminder = a.reminder,
+    )
 }
