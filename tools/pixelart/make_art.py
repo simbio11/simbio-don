@@ -172,12 +172,7 @@ def write_launcher_icon():
             p = canvas.getpixel((x, y))
             if p[3] and p[:3] != k[:3]:
                 mono.putpixel((x, y), (255, 255, 255, 255))
-    res = os.path.join(ROOT, "app/src/main/res")
-    for dens, s in MIPMAP_SCALES.items():
-        d = os.path.join(res, f"mipmap-{dens}")
-        os.makedirs(d, exist_ok=True)
-        canvas.resize((54 * s, 54 * s), Image.NEAREST).save(os.path.join(d, "ic_launcher_foreground.png"), optimize=True)
-        mono.resize((54 * s, 54 * s), Image.NEAREST).save(os.path.join(d, "ic_launcher_monochrome.png"), optimize=True)
+    # 0.45부터 앱 아이콘은 미다스 그림 (tools/icon/make_icon.py) — 예전 돼지 저금통 아이콘은 더 쓰지 않아 런처 파일을 덮어쓰지 않는다
     return canvas
 
 
