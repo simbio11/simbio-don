@@ -93,6 +93,9 @@ fun CalendarScreen(
     plans: List<PlanEntity>,
     phoneOn: Boolean,
     onConnect: () -> Unit,
+    /** 이 앱 안에만 있는 일정 수 · 구글로 옮기기 (폰 캘린더를 이었을 때) */
+    localCount: Int = 0,
+    onMoveLocal: () -> Unit = {},
     showMoney: Boolean,
     onShowMoney: (Boolean) -> Unit,
     view: CalView,
@@ -150,8 +153,17 @@ fun CalendarScreen(
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("구글 캘린더 등 폰 캘린더와 이으면 일정이 같이 보여요. 지금 일정은 이 앱 안에만 있어요.", fontSize = 12.sp, color = DonColors.InkSoft, modifier = Modifier.weight(1f))
+                    Text("구글 캘린더 등 폰 캘린더와 이으면 하루판·폰 캘린더 앱과 같은 일정을 봐요. 지금 일정은 이 앱 안에만 있어요.", fontSize = 12.sp, color = DonColors.InkSoft, modifier = Modifier.weight(1f))
                     TextButton(onClick = onConnect) { Text("잇기", fontSize = 13.sp) }
+                }
+            } else if (localCount > 0) {
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(RoundedCornerShape(12.dp)).background(DonColors.RealSurface)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("이 앱 안에만 있는 일정 ${localCount}개 — 구글 캘린더로 옮기면 하루판·폰 캘린더에도 보여요.", fontSize = 12.sp, color = DonColors.InkSoft, modifier = Modifier.weight(1f))
+                    TextButton(onClick = onMoveLocal) { Text("옮기기", fontSize = 13.sp) }
                 }
             }
         }

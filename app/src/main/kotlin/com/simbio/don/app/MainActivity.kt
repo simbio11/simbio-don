@@ -344,6 +344,19 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** 앱 안 일정 → 구글(새 일정 넣을 곳)로 옮기기 + 결과 알림 */
+    private fun moveAppEvents(): () -> Unit = {
+        vm.moveAppEventsToPhone { moved, failed ->
+            val msg = when {
+                moved == 0 && failed == 0 -> "옮길 일정이 없어요"
+                failed == 0 -> "일정 ${moved}개를 구글 캘린더로 옮겼어요 — 하루판·폰 캘린더에도 보여요"
+                moved == 0 -> "옮기지 못했어요 — 설정 › 폰 캘린더에서 새 일정 넣을 곳을 골라 주세요"
+                else -> "일정 ${moved}개를 옮겼고 ${failed}개는 못 옮겼어요 (앱 안에 그대로 있어요)"
+            }
+            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+        }
+    }
+
     /** 가계부·홈 달력에 넘길 캘린더 상태와 동작 */
     @Composable
     private fun calendarHooks(open: (Overlay) -> Unit): CalendarHooks {
@@ -603,6 +616,8 @@ class MainActivity : ComponentActivity() {
         onCalDate: (LocalDate) -> Unit,
     ) {
         val calendar = calendarHooks { screens.push(it) }
+        val localEventCount by vm.appEventCount.collectAsStateWithLifecycle()
+        val moveLocalEvents = moveAppEvents()
         var calView by rememberSaveable { mutableStateOf(com.simbio.don.app.ui.CalView.MONTH) }
         var calMoney by remember { mutableStateOf(UiPrefs.calendarMoney(this)) }
         Scaffold(
@@ -822,6 +837,8 @@ class MainActivity : ComponentActivity() {
                                         plans = plans,
                                         phoneOn = calendar.phoneOn,
                                         onConnect = calendar.onConnect,
+                                        localCount = localEventCount,
+                                        onMoveLocal = moveLocalEvents,
                                         showMoney = calMoney,
                                         onShowMoney = { on -> UiPrefs.setCalendarMoney(this@MainActivity, on); calMoney = on },
                                         view = calView,
@@ -905,6 +922,8 @@ class MainActivity : ComponentActivity() {
         val shownCalendars by vm.shownCalendarIds.collectAsStateWithLifecycle()
         val writeCalendar by vm.writeCalendarId.collectAsStateWithLifecycle()
         val connectCalendar = calendarConnect()
+        val appEventCount by vm.appEventCount.collectAsStateWithLifecycle()
+        val moveAppEvents = moveAppEvents()
         val fxRates by vm.fxRates.collectAsStateWithLifecycle()
         var fxAuto by remember { mutableStateOf(com.simbio.don.app.fx.FxRates.isAuto(this)) }
         var naverOn by remember { mutableStateOf(NaverShopping.isOn(this)) }
@@ -1042,6 +1061,8 @@ class MainActivity : ComponentActivity() {
                 onCalendarOff = { vm.disconnectCalendar() },
                 onCalendarShown = { id, on -> vm.setCalendarShown(id, on) },
                 onWriteCalendar = { vm.setWriteCalendar(it) },
+                appEventCount = appEventCount,
+                onMoveAppEvents = moveAppEvents,
                 fxRates = fxRates,
                 fxAuto = fxAuto,
                 onFxAuto = { on -> com.simbio.don.app.fx.FxRates.setAuto(this, on); fxAuto = on },

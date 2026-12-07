@@ -121,6 +121,9 @@ fun SettingsScreen(
     onCalendarOff: () -> Unit = {},
     onCalendarShown: (Long, Boolean) -> Unit = { _, _ -> },
     onWriteCalendar: (Long) -> Unit = {},
+    /** 이 앱 안에만 있는 일정 수 · 구글(새 일정 넣을 곳)로 옮기기 */
+    appEventCount: Int = 0,
+    onMoveAppEvents: () -> Unit = {},
     /** 해외 결제 환율 */
     fxRates: List<com.simbio.don.app.data.FxRateEntity> = emptyList(),
     fxAuto: Boolean = true,
@@ -295,6 +298,11 @@ fun SettingsScreen(
                 color = DonColors.InkMuted,
             )
             Text(
+                "하루판도 같은 구글 캘린더를 써요 — 여기서 '새 일정 넣을 곳'을 구글 계정 캘린더로 고르면, 돈't·하루판(폰·PC)·폰 캘린더 앱·구글 캘린더 어디서 넣어도 모두 같은 일정이 보여요.",
+                fontSize = 12.sp,
+                color = DonColors.InkMuted,
+            )
+            Text(
                 "일정은 이 폰 안에서만 읽고 써요. 동기화는 폰의 계정이 하고, 이 앱은 일정을 밖으로 보내지 않아요 (AI 도우미에도 안 보내요).",
                 fontSize = 12.sp,
                 color = DonColors.InkSoft,
@@ -322,6 +330,18 @@ fun SettingsScreen(
                         Text("새 일정 넣을 곳", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = DonColors.Ink)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                             writable.forEach { c -> FilterChip(selected = writeCalendar == c.id, onClick = { onWriteCalendar(c.id) }, label = { Text(c.name.ifBlank { c.account }) }) }
+                        }
+                        val chosen = writable.firstOrNull { it.id == writeCalendar }
+                        if (chosen != null && "@" !in chosen.account) {
+                            Text("고른 캘린더가 구글 계정이 아니에요 — 구글 캘린더·하루판에도 보이려면 구글 계정(…@gmail.com) 캘린더를 고르세요.", fontSize = 12.sp, color = DonColors.Warn)
+                        }
+                        if (appEventCount > 0 && chosen != null) {
+                            Text(
+                                "이 앱 안에만 있는 일정이 ${appEventCount}개 있어요. 옮기면 '${chosen.name.ifBlank { chosen.account }}'에 들어가 구글 캘린더·하루판에도 보여요 (정한 예산은 그대로).",
+                                fontSize = 12.sp,
+                                color = DonColors.InkSoft,
+                            )
+                            com.simbio.don.app.ui.kit.Button(onClick = onMoveAppEvents, modifier = Modifier.fillMaxWidth()) { Text("앱 안 일정 ${appEventCount}개 옮기기") }
                         }
                     }
                 }

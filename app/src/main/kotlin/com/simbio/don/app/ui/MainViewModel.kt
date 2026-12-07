@@ -677,6 +677,35 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         loadCalendar()
     }
 
+    /** 이 앱 안에만 있는 일정 수 (폰 캘린더를 이었으면 구글로 옮기자고 권한다) */
+    val appEventCount: StateFlow<Int> = repo.appEvents.map { it.size }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+
+    /**
+     * 앱 안 일정을 모두 새 일정 넣을 캘린더(구글)로 옮긴다 — 넣은 것만 앱 안에서 지우고 예산도 새 일정에 잇는다.
+     * 구글 캘린더에 들어가면 폰 캘린더 앱·하루판에도 보인다 (docs/41). [done]은 (옮긴 수, 못 옮긴 수).
+     */
+    fun moveAppEventsToPhone(done: (Int, Int) -> Unit = { _, _ -> }) = viewModelScope.launch {
+        val c = getApplication<Application>()
+        val target = writeCalendarId.value?.takeIf { calendarOn.value } ?: withContext(Dispatchers.IO) { PhoneCalendar.writeCalendarId(c) }
+        if (target == null || !PhoneCalendar.isOn(c)) { done(0, repo.appEventsNow().size); return@launch }
+        var moved = 0
+        var failed = 0
+        for (a in repo.appEventsNow()) {
+            val id = withContext(Dispatchers.IO) { PhoneCalendar.insert(c, com.simbio.don.app.calendar.LocalCalendar.draftOf(a), target) }
+            if (id == null) { failed++; continue }
+            repo.repointPlans(com.simbio.don.app.calendar.LocalCalendar.eventId(a.id), id)
+            repo.deleteAppEvent(a.id)
+            moved++
+        }
+        if (moved > 0) {
+            repo.autoLinkPlans()
+            com.simbio.don.app.notify.EventReminders.reschedule(c)
+        }
+        loadCalendar()
+        done(moved, failed)
+    }
+
     fun disconnectCalendar() {
         PhoneCalendar.setOn(getApplication(), false)
         refreshCalendar()

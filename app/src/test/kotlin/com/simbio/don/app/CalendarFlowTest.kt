@@ -83,6 +83,8 @@ class CalendarFlowTest {
 
         override fun after() {
             PhoneCalendar.sourceForTests = null
+            // 연동 켬·넣을 곳이 다음 테스트로 남지 않게
+            appContext.getSharedPreferences("calendar", android.content.Context.MODE_PRIVATE).edit().clear().commit()
             DonRepository.resetForTests()
         }
     }).around(rule)
@@ -116,6 +118,36 @@ class CalendarFlowTest {
     }
 
     private val repo get() = DonRepository.get(appContext)
+
+    @Test
+    fun 폰_캘린더를_이으면_앱_안_일정을_구글로_옮긴다() {
+        val day = today.plusDays(3)
+        val eventId = bg { repo.saveAppEvent(null, com.simbio.don.app.calendar.EventDraft("치과", day, 10 * 60, memo = "정기검진")) }
+        val planId = bg { repo.budgetForEvent(eventId, "치과", day, 30_000) }
+        waitText("이대로 쓰면")
+        rule.onNodeWithContentDescription("설정").performClick()
+        waitText("폰 캘린더 (선택)")
+        rule.onNodeWithText("캘린더 연동하기").performScrollTo().performClick()
+        waitText("앱 안 일정 1개 옮기기")
+        rule.onNodeWithText("앱 안 일정 1개 옮기기").performScrollTo()
+        shot("c9_move_app_events")
+        rule.onNodeWithText("앱 안 일정 1개 옮기기").performClick()
+        rule.waitUntil(10_000) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            fake.list.any { it.title == "치과" }
+        }
+        val moved = fake.list.first { it.title == "치과" }
+        assertEquals(1L, moved.calendarId)
+        assertEquals(10 * 60, moved.minuteOfDay)
+        assertEquals("정기검진", moved.memo)
+        rule.waitUntil(10_000) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            bg { repo.appEventsNow() }.isEmpty()
+        }
+        assertEquals(moved.eventId, bg { repo.planNow(planId) }!!.eventId)
+        // 옮긴 뒤엔 권하는 단추가 사라진다
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("앱 안 일정 1개 옮기기").fetchSemanticsNodes().isEmpty() }
+    }
 
     @Test
     fun 일정마다_쓸_돈을_정하고_지켰는지_본다() {
