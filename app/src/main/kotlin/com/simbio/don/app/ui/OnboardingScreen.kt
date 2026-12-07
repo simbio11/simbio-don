@@ -595,6 +595,7 @@ private fun AccountRowCard(r: AccountRow, shownAmount: String, app: String?, app
                     com.simbio.don.notify.InstitutionKind.BANK -> "어느 은행이에요?"
                     com.simbio.don.notify.InstitutionKind.CARD -> "어느 카드사예요?"
                     com.simbio.don.notify.InstitutionKind.PAY -> "어느 페이예요?"
+                    com.simbio.don.notify.InstitutionKind.INVEST -> "어느 증권사예요?"
                 },
                 fontSize = 13.sp,
                 color = DonColors.InkSoft,

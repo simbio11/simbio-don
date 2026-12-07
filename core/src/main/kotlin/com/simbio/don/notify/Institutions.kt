@@ -1,7 +1,7 @@
 package com.simbio.don.notify
 
-/** 은행·카드사·페이 종류 */
-enum class InstitutionKind { BANK, CARD, PAY }
+/** 은행·카드사·페이·증권사 종류 */
+enum class InstitutionKind { BANK, CARD, PAY, INVEST }
 
 /**
  * 통장·카드를 계좌번호 대신 이름으로 고르는 목록. 고르면 그 앱(설치돼 있으면)의 알림을 이 자산과 잇는다.
@@ -36,7 +36,60 @@ object Institutions {
         Institution("카카오페이", InstitutionKind.PAY, listOf("com.kakaopay.app"), listOf("카카오페이")),
         Institution("네이버페이", InstitutionKind.PAY, listOf("com.naverfin.payapp"), listOf("네이버페이", "N pay")),
         Institution("삼성페이", InstitutionKind.PAY, listOf("com.samsung.android.spay"), listOf("삼성 월렛", "삼성페이", "Samsung Wallet")),
+        // 증권사 (0.43): 은행 ↔ 증권 계좌로 옮긴 돈은 지출이 아니라 내 돈끼리 이동. 앱 패키지는 확실한 것만, 나머지는 앱 이름으로 찾는다
+        Institution("삼성증권", InstitutionKind.INVEST, listOf("com.samsungpop.android.mpop"), listOf("삼성증권", "mPOP", "엠팝")),
+        Institution("키움증권", InstitutionKind.INVEST, listOf("com.kiwoom.heromts"), listOf("키움", "영웅문")),
+        Institution("미래에셋증권", InstitutionKind.INVEST, emptyList(), listOf("미래에셋", "M-STOCK", "엠스톡")),
+        Institution("한국투자증권", InstitutionKind.INVEST, emptyList(), listOf("한국투자", "한투")),
+        Institution("NH투자증권", InstitutionKind.INVEST, emptyList(), listOf("NH투자", "나무증권")),
+        Institution("KB증권", InstitutionKind.INVEST, emptyList(), listOf("KB증권", "M-able")),
+        Institution("신한투자증권", InstitutionKind.INVEST, emptyList(), listOf("신한투자", "신한알파")),
+        Institution("하나증권", InstitutionKind.INVEST, emptyList(), listOf("하나증권")),
+        Institution("토스증권", InstitutionKind.INVEST, emptyList(), listOf("토스증권")),
+        Institution("대신증권", InstitutionKind.INVEST, emptyList(), listOf("대신증권", "크레온")),
+        Institution("카카오페이증권", InstitutionKind.INVEST, emptyList(), listOf("카카오페이증권")),
     )
+
+    /**
+     * 자산 이름·알림 글에서 이 금융사를 알아볼 말: 정식 이름, 줄인 이름("하나은행" → "하나", "토스뱅크" → "토스"), 앱 이름 말.
+     * 줄인 이름이 다른 금융사 것과 겹치면("삼성" = 삼성카드·삼성증권) 자산 종류로 가른다 (호출하는 쪽).
+     */
+    fun keys(inst: Institution): List<String> {
+        val short = inst.name.removePrefix("KB").removePrefix("NH").removePrefix("IBK").removePrefix("SC")
+            .removeSuffix("은행").removeSuffix("뱅크").removeSuffix("증권").removeSuffix("투자").removeSuffix("카드")
+        return (listOf(inst.name) + inst.labelWords.filter { it.length >= 2 } + listOfNotNull(short.takeIf { it.length >= 2 })).distinct()
+    }
+
+    /** 이 알림을 보낸 앱의 금융사 (패키지 → 앱 이름 말). 모르면 null */
+    fun ofApp(packageName: String?, displayName: String?): Institution? {
+        if (packageName != null) all.firstOrNull { packageName in it.packages }?.let { return it }
+        val label = displayName?.takeIf { it.isNotBlank() } ?: return null
+        return all.filter { inst -> inst.labelWords.any { it.length >= 2 && it in label } || inst.name in label }
+            .maxByOrNull { inst -> (inst.labelWords + inst.name).filter { it in label }.maxOf { it.length } }
+    }
+
+    /** 알림 글에 이름이 보이는 금융사 (정식 이름·세 글자 넘는 말, 또는 따로 떨어진 은행 줄임말) — 긴 이름 먼저 */
+    fun mentioned(text: String): List<Institution> {
+        val words = text.split(Regex("""[\s,|/()\[\]<>:：·]+""")).filter { it.isNotEmpty() }.toSet()
+        return all.filter { inst ->
+            inst.name in text || inst.labelWords.any { it.length >= 3 && it in text } ||
+                words.any { w -> Banks.of(w) == inst.name }
+        }.sortedByDescending { it.name.length }.distinctBy { it.name }
+    }
+
+    /**
+     * 받는·보낸 쪽이 사람이 아니라 은행·증권사 이름 자체인지 ("출금 1,000,000원 삼성증권") — 그러면 내 다른 계좌로 옮긴 돈.
+     * 결제대행이 될 수 있는 "토스"·"카카오" 같은 말만으로는 아니다 (정식 이름·토뱅·카뱅·케뱅만).
+     */
+    fun financialCounterparty(label: String): Institution? {
+        val w = label.trim().removeSuffix("님").replace(" ", "")
+        if (w.length < 2) return null
+        Banks.unambiguous(w)?.let { named(it) }?.let { return it }
+        return all.firstOrNull { inst ->
+            (inst.kind == InstitutionKind.BANK || inst.kind == InstitutionKind.INVEST) &&
+                (w == inst.name || (w.startsWith(inst.name) && w.length <= inst.name.length + 4) || inst.labelWords.any { it.length >= 3 && w == it })
+        }
+    }
 
     fun named(name: String?): Institution? = all.firstOrNull { it.name == name }
 
@@ -117,7 +170,17 @@ object Banks {
         "기업" to "IBK기업은행", "IBK" to "IBK기업은행", "기업은행" to "IBK기업은행",
         "새마을" to "새마을금고", "MG" to "새마을금고", "새마을금고" to "새마을금고",
         "우체국" to "우체국", "SC" to "SC제일은행", "제일" to "SC제일은행", "SC제일" to "SC제일은행",
+        // 증권사 (0.43) — "삼성"만으로는 아니다 (삼성카드·삼성페이)
+        "삼성증권" to "삼성증권", "키움" to "키움증권", "키움증권" to "키움증권", "미래에셋" to "미래에셋증권", "미래에셋증권" to "미래에셋증권",
+        "한국투자" to "한국투자증권", "한투" to "한국투자증권", "한국투자증권" to "한국투자증권", "NH투자" to "NH투자증권", "NH투자증권" to "NH투자증권",
+        "KB증권" to "KB증권", "신한투자" to "신한투자증권", "신한투자증권" to "신한투자증권", "하나증권" to "하나증권", "토스증권" to "토스증권",
+        "대신증권" to "대신증권", "카카오페이증권" to "카카오페이증권",
     )
+
+    /** 결제대행·다른 뜻과 헷갈리지 않는 줄임말만 ("토스"·"카카오"·"하나"·"신한"처럼 다른 뜻이 있는 말은 빼고) */
+    private val AMBIGUOUS = setOf("토스", "카카오", "국민", "KB", "신한", "우리", "하나", "농협", "NH", "기업", "IBK", "새마을", "MG", "SC", "제일", "우체국")
+
+    fun unambiguous(word: String): String? = SHORT[word.trim()]?.takeIf { word.trim() !in AMBIGUOUS }
 
     /** 낱말이 은행 줄임말이면 그 은행 이름 */
     fun of(word: String): String? = SHORT[word.trim()]

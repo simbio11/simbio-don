@@ -107,6 +107,18 @@ fun AssistantScreen(
                 }
             }
 
+            // 애매한 알림은 AI가 정하기 (0.43)
+            Column(Modifier.fillMaxWidth().card().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                AiJudgeToggle()
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                val log = remember(asks.size) { com.simbio.don.app.ai.NotifJudge.log(ctx) }
+                if (log.isNotEmpty()) {
+                    Text("AI가 정한 것", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = DonColors.Ink)
+                    log.take(8).forEach { Text(it, fontSize = 12.sp, color = DonColors.InkSoft) }
+                    Text("틀렸으면 그 기록을 고쳐 주세요 — 고친 것도 기억해서 다음부터 그렇게 적어요.", fontSize = 11.sp, color = DonColors.InkMuted)
+                }
+            }
+
             // 물어볼 것
             if (asks.isEmpty()) {
                 Column(Modifier.fillMaxWidth().card().padding(16.dp)) {
@@ -220,5 +232,32 @@ fun AssistantScreen(
             report?.let { CoachCard(it, "", watchTitle = "자꾸 꼬이는 까닭", actionTitle = "앱에서 할 일") }
             Box(Modifier.height(24.dp))
         }
+    }
+}
+
+/**
+ * 애매한 알림을 앱 안 AI가 정하기 (켤 때만 · 내 AI 키). 알림 원문·사람 이름·끝자리·잔액은 안 보낸다 ([com.simbio.don.app.ai.NotifJudge]).
+ */
+@Composable
+fun AiJudgeToggle() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var on by remember { mutableStateOf(com.simbio.don.app.ai.NotifJudge.on(ctx)) }
+    val hasKey = remember { com.simbio.don.app.ai.Ai.key(ctx) != null }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("애매한 알림은 AI가 정하고 기억하기", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = DonColors.Ink)
+            Text(
+                "앱 규칙으로 못 정한 알림(물어볼 것·통장을 짐작한 기록)을 내 AI 키로 물어봐요. 확실하면 바로 적고 기억해서, 같은 알림은 다음부터 AI 없이 그렇게 적어요. 헷갈리면 짐작만 바꿔 두고 물어봐요.\n" +
+                    "보내는 것: 앱 이름·들어옴/나감·금액·시각·상대(가게 이름, 사람은 이름 대신 \"나\"/\"다른 사람\", 은행·증권사 이름)·알림에 보인 은행 이름·내 통장 이름. 알림 원문·사람 이름·끝자리·잔액은 안 보내요.",
+                fontSize = 12.sp,
+                color = DonColors.InkMuted,
+            )
+            if (!hasKey) Text("설정 › AI 도우미에서 키를 먼저 넣어 주세요", fontSize = 12.sp, color = DonColors.Warn)
+        }
+        Switch(checked = on && hasKey, enabled = hasKey, onCheckedChange = {
+            on = it
+            com.simbio.don.app.ai.NotifJudge.setOn(ctx, it)
+            if (it) com.simbio.don.app.ai.NotifJudge.trigger(ctx, wait = 500)
+        })
     }
 }

@@ -39,8 +39,11 @@ object NotificationParser {
     /** "₩1,800 결제 완료" (삼성 월렛)처럼 "원" 없이 ₩만 붙은 금액 */
     private val WON_SIGN = Regex("""[₩￦]\s*(\d{1,3}(?:,\d{3})+|\d+)""")
 
+    private val TRADE = Regex("""체결|매수|매도|주문\s*(?:접수|완료|정정|취소)|예약주문""")
+    private val TRADE_MONEY_OUT = listOf("출금", "이체", "송금", "결제", "승인")
+
     /** 이 단어가 금액 바로 앞에 있으면 결제 금액이 아니다 */
-    private val NON_PAYMENT_PREFIXES = listOf("잔액", "잔고", "누적", "한도", "포인트", "적립", "잔여", "가능금액", "가능 금액", "출금가능", "남은")
+    private val NON_PAYMENT_PREFIXES = listOf("잔액", "잔고", "예수금", "누적", "한도", "포인트", "적립", "잔여", "가능금액", "가능 금액", "출금가능", "남은")
 
     /**
      * [rates]: 받아 둔 환율 (통화 → 1단위에 원). 외화만 적힌 알림은 이걸로 원화로 바꾸고, 없으면 [Currencies.FALLBACK] 어림.
@@ -51,6 +54,9 @@ object NotificationParser {
         // 환전 규칙이 생기기 전에 저장한 앱 규칙에도 기본 환전 낱말을
         val keywordRules = if (rule.keywordRules.any { it.action == RuleAction.EXCHANGE }) rule.keywordRules
         else rule.keywordRules + KeywordRule(AppRule.EXCHANGE_KEYWORDS, RuleAction.EXCHANGE)
+
+        // 주식 매수·매도 체결·주문 알림은 증권 계좌 안에서 돈이 주식으로 바뀐 것 — 지출·수입이 아니다 (배당금 입금은 그대로 수입)
+        if (TRADE.containsMatchIn(body) && TRADE_MONEY_OUT.none { it in body }) return ParseResult.Ignored
 
         val action = RuleAction.entries.firstOrNull { action ->
             keywordRules.any { r -> r.action == action && r.keywords.any { it.isNotBlank() && it in body } }
@@ -95,7 +101,7 @@ object NotificationParser {
         else -> null
     }
 
-    private val BALANCE = Regex("""(?:잔액|잔고|통장잔액|계좌잔액)(?:\s*\([^)]*\))?\s*[:：]?\s*(-?\d{1,3}(?:,\d{3})+|-?\d+)\s*원?""")
+    private val BALANCE = Regex("""(?:잔액|잔고|통장잔액|계좌잔액|예수금)(?:\s*\([^)]*\))?\s*[:：]?\s*(-?\d{1,3}(?:,\d{3})+|-?\d+)\s*원?""")
 
     /** 거래 뒤 잔액 ("잔액 1,234,000원") */
     fun extractBalance(text: String): Long? =

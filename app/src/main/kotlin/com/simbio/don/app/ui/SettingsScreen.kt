@@ -338,10 +338,11 @@ fun SettingsScreen(
                 color = DonColors.InkMuted,
             )
             Text(
-                "누를 때만 보내요. 점검은 합계 숫자만, AI 대화는 기록(날짜·금액·이름·분류·통장 이름·알림 앱 이름)·자산·예산·규칙·설정을 도구로 찾아봐요 — 알림 원문·메모·끝자리·캘린더는 어디에도 보내지 않아요. 키는 이 폰에만 암호화해 두고 백업에 넣지 않아요.",
+                "누를 때만 보내요 (아래 '애매한 알림은 AI가'를 켜면 그 알림만 저절로). 점검은 합계 숫자만, AI 대화는 기록(날짜·금액·이름·분류·통장 이름·알림 앱 이름)·자산·예산·규칙·설정을 도구로 찾아봐요 — 알림 원문·메모·끝자리·캘린더는 어디에도 보내지 않아요. 키는 이 폰에만 암호화해 두고 백업에 넣지 않아요.",
                 fontSize = 12.sp,
                 color = DonColors.InkSoft,
             )
+            AiJudgeToggle()
             Text("어느 AI", fontSize = 14.sp, color = DonColors.Ink)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                 com.simbio.don.app.ai.AiProvider.entries.forEach { p ->

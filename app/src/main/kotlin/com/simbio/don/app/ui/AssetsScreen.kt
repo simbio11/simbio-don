@@ -256,11 +256,12 @@ fun AccountEditScreen(
                 AccountType.BANK, AccountType.SAVINGS -> com.simbio.don.notify.InstitutionKind.BANK
                 AccountType.CARD -> com.simbio.don.notify.InstitutionKind.CARD
                 AccountType.ETC -> com.simbio.don.notify.InstitutionKind.PAY
+                AccountType.INVEST -> com.simbio.don.notify.InstitutionKind.INVEST
                 else -> null
             }
             if (kind != null) {
                 var picked by remember(type) { mutableStateOf(com.simbio.don.notify.Institutions.of(kind).firstOrNull { it.name in name }?.name) }
-                FormCard(if (kind == com.simbio.don.notify.InstitutionKind.CARD) "카드사" else if (kind == com.simbio.don.notify.InstitutionKind.PAY) "페이" else "은행") {
+                FormCard(if (kind == com.simbio.don.notify.InstitutionKind.CARD) "카드사" else if (kind == com.simbio.don.notify.InstitutionKind.PAY) "페이" else if (kind == com.simbio.don.notify.InstitutionKind.INVEST) "증권사" else "은행") {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                         com.simbio.don.notify.Institutions.of(kind).forEach { inst ->
                             FilterChip(selected = picked == inst.name, onClick = {

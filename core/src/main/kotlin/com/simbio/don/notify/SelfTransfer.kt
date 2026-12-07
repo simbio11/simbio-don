@@ -22,7 +22,18 @@ object SelfTransfer {
      * 체크카드 결제도 은행 앱에는 "출금 1,800원 코레일유통주식"처럼 와서, 가게·결제대행사(토스페이·VAN)면 결제다.
      */
     fun isSendOut(p: ParsedPayment): Boolean =
-        p.action == RuleAction.SPEND && (SEND_WORDS.any { it in p.rawText } || ("출금" in p.rawText && looksPerson(p)))
+        p.action == RuleAction.SPEND && (SEND_WORDS.any { it in p.rawText } || ("출금" in p.rawText && (looksPerson(p) || toFinancial(p) != null)))
+
+    /** 받는·보낸 쪽이 사람이 아니라 은행·증권사 자체 ("출금 1,000,000원 삼성증권", "입금 500,000원 삼성증권") — 내 다른 계좌 (0.43) */
+    fun toFinancial(p: ParsedPayment): Institution? {
+        if (p.nameUnknown || (p.action != RuleAction.SPEND && p.action != RuleAction.INCOME)) return null
+        val inst = Institutions.financialCounterparty(p.label) ?: return null
+        // 알림을 보낸 은행 자기 이름(제목 "KB국민", 그 앱)은 상대가 아니다
+        if (Institutions.ofApp(p.packageName, null) == inst) return null
+        val title = p.rawText.substringBefore('\n', "")
+        if (title.isNotBlank() && Institutions.keys(inst).any { it.length >= 2 && it in title }) return null
+        return inst
+    }
 
     /** 받는(보낸) 쪽이 사람 이름 같은지 (가게·회사·결제대행사가 아니라) */
     fun looksPerson(p: ParsedPayment): Boolean {
@@ -55,6 +66,8 @@ object SelfTransfer {
     fun looksSelf(p: ParsedPayment, ownerName: String?): Boolean {
         if (p.action != RuleAction.SPEND && p.action != RuleAction.INCOME) return false
         if (saysMine(p.rawText)) return true
+        // 은행·증권사 이름만 보이는 입출금은 내 다른 계좌와 주고받은 돈 (증권 계좌는 본인 이름만 된다)
+        if (toFinancial(p) != null && ("출금" in p.rawText || "입금" in p.rawText || SEND_WORDS.any { it in p.rawText } || p.action == RuleAction.INCOME)) return true
         // 이름은 여러 개 (한글·영문 표기: "심비오, SIMBIO")
         val names = names(ownerName)
         if (names.isEmpty()) return false

@@ -1734,10 +1734,18 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
             if ("체크" in text && (linked == null || linked.type == AccountType.CARD.name)) {
                 // 은행 통장이 하나뿐이면 그 통장이 확실하다 (끝자리도 그 통장 것으로 기억)
                 val banks = accounts.filter { it.type == AccountType.BANK.name }
+                // 은행 앱이 보낸 체크카드 결제면 그 은행 이름의 내 통장 (카카오뱅크 앱 → "카카오뱅크" 통장)
+                if (linked == null) appInstitution(p.packageName)?.takeIf { it.kind == com.simbio.don.notify.InstitutionKind.BANK }
+                    ?.let { institutionAccount(it, banks) }?.let { return sure(it) }
                 banks.singleOrNull()?.let { return sure(it) }
                 return Routed(mainAccount() ?: linked?.id, ambiguous())
             }
             if (linked != null) return sure(linked)
+            // 앱이 아직 자산과 안 이어졌으면 그 앱 금융사의 내 자산 (삼성증권 앱 알림을 기본 통장(하나은행)으로 적지 않게)
+            appInstitution(p.packageName)?.let { inst ->
+                institutionAccount(inst, accounts)?.let { return sure(it) }
+                if (inst.kind == com.simbio.don.notify.InstitutionKind.INVEST) return Routed(newInstitutionAccountLocked(inst).id, false)
+            }
             val main = mainAccount()
             return Routed(main, main != null && ambiguous())
         }
@@ -2365,7 +2373,99 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
                 dao.updateEntries(same.map { it.copy(category = updated.category) })
             }
         }
+        // 알림 기록의 통장·종류(이체·지출·수입)·받는 통장을 고쳤으면 다음 같은 알림에도 그대로 (0.43)
+        runCatching { learnFromEdit(previous, dao.entryNow(updated.id) ?: updated) }
         return if (renamed) learnMerchantSpot(updated) else 0
+    }
+
+    private val INCOMING_WORDS = listOf("입금", "들어왔", "받았", "받은", "→ 내")
+    private val OUTGOING_WORDS = listOf("출금", "보냈", "결제", "승인", "송금")
+
+    /** 고친 것에서 배운 것 (사람이 읽을 한 줄) — 시험·AI 결과 표시용 */
+    data class Learned(val what: String)
+
+    /** 여러 통장·은행이 한 앱으로 오는 앱 (문자·월렛·페이·토스) — 고친 통장을 앱 전체에 잇지 않는다 */
+    private fun multiAccountApp(pkg: String): Boolean =
+        pkg in com.simbio.don.notify.DefaultApps.messagingPackages ||
+            com.simbio.don.notify.Institutions.of(com.simbio.don.notify.InstitutionKind.PAY).any { pkg in it.packages }
+
+    /** 이 자산 이름이 이 금융사 것인지 ("하나은행 생활비" ↔ 하나은행, "삼성증권 CMA" ↔ 삼성증권) */
+    private fun accountOf(inst: com.simbio.don.notify.Institution, a: AccountEntity): Boolean {
+        if (a.hidden) return false
+        val t = enumOr(a.type, AccountType.ETC)
+        if ((t == AccountType.CARD) != (inst.kind == com.simbio.don.notify.InstitutionKind.CARD)) return false
+        return com.simbio.don.notify.Institutions.keys(inst).any { it in a.name }
+    }
+
+    /**
+     * 사용자가 알림 기록을 고쳤다 → 다음 같은 알림에 반영한다.
+     * - 종류를 바꿨거나(지출 ↔ 이체 ↔ 수입) 이체의 통장을 바꿨으면: 같은 앱의 같은 모양 알림은 이 답으로 (기억한 알림, 비서 답과 같은 곳)
+     * - 지출·수입의 통장만 바꿨으면: 끝자리 → 그 앱을 그 통장에 잇기(한 통장만 오는 앱) → 알림에 보인 금융사 이름 → 가게 이름 글자 규칙
+     */
+    suspend fun learnFromEdit(before: EntryEntity, after: EntryEntity): Learned? {
+        val pkg = after.packageName ?: return null
+        val raw = after.rawText?.substringBefore(AskGuess.PAIR_SEP)?.takeIf { it.isNotBlank() } ?: return null
+        if (after.source != EntrySource.NOTIFICATION.name || after.settleFor != null || after.installmentId != null) return null
+        val typeChanged = before.type != after.type
+        val moveChanged = after.type == EntryType.TRANSFER.name && (before.accountId != after.accountId || before.toAccountId != after.toAccountId)
+        if (typeChanged || moveChanged) {
+            val kind = when (after.type) {
+                EntryType.TRANSFER.name -> AskKind.TRANSFER
+                EntryType.INCOME.name -> if (after.category == Category.SALARY.name) AskKind.SALARY else AskKind.INCOME
+                EntryType.REFUND.name -> AskKind.REFUND
+                EntryType.FIXED.name -> AskKind.FIXED
+                else -> AskKind.SPEND
+            }
+            val g = when (kind) {
+                AskKind.TRANSFER -> AskGuess(kind, after.accountId, after.toAccountId)
+                AskKind.INCOME, AskKind.SALARY -> AskGuess(kind, to = after.accountId, category = after.category)
+                AskKind.SPEND, AskKind.FIXED -> AskGuess(kind, after.accountId, category = after.category)
+                else -> AskGuess(kind)
+            }
+            val (t, x) = splitRaw(raw)
+            val pattern = com.simbio.don.notify.NotifPattern.of(t, x)
+            // 알림이 들어온 돈이었는지 (이체로 적힌 것은 글로 본다)
+            val incoming = before.type == EntryType.INCOME.name || before.type == EntryType.REFUND.name ||
+                (before.type == EntryType.TRANSFER.name && INCOMING_WORDS.any { it in raw } && OUTGOING_WORDS.none { it in raw })
+            // 받는·보낸 사람: 지출·수입이면 이름, 이체면 메모에 둔 알림 이름
+            val who = if (before.type == EntryType.TRANSFER.name) before.memo else before.label
+            val item = ReviewItemEntity(
+                packageName = pkg, action = if (incoming) RuleAction.INCOME.name else RuleAction.SPEND.name,
+                amount = after.amount, label = after.label, postedAtEpochSecond = after.postedAtEpochSecond ?: 0, rawText = raw,
+                reason = ReviewReason.ASK.name, pattern = pattern,
+            )
+            locked {
+                rememberLocked(item, g.encode())
+                if (kind == AskKind.TRANSFER) {
+                    val side = if (item.action == RuleAction.INCOME.name) "IN" else "OUT"
+                    learnMoveLocked(side, who, after.accountId, after.toAccountId, before.nameUnknown)
+                }
+            }
+            return Learned("같은 모양 알림은 다음부터 '${kind.label}'(으)로")
+        }
+        val acc = after.accountId ?: return null
+        if (acc == before.accountId) return null
+        if (after.type == EntryType.TRANSFER.name) return null
+        val accounts = dao.accountsNow()
+        val chosen = accounts.firstOrNull { it.id == acc } ?: return null
+        val tail = com.simbio.don.notify.AccountHints.tail(raw)
+        val linkedHere = accounts.any { it.packageName == pkg && !it.hidden }
+        val appInst = com.simbio.don.notify.Institutions.ofApp(pkg, dao.appRulesNow().firstOrNull { it.packageName == pkg }?.displayName)
+        // 그 앱 알림이 한 통장 것만 오면(은행·증권 앱) 앱을 그 통장에 잇는다 — 다음부터 그 앱 알림은 다 그 통장
+        // (그 금융사 이름의 다른 자산이 있으면 잇지 않는다 — 같은 은행 통장이 둘일 수 있어서)
+        val link = !linkedHere && !multiAccountApp(pkg) &&
+            (appInst == null || accountOf(appInst, chosen) || accounts.none { it.id != acc && accountOf(appInst, it) })
+        chooseAccount(after.id, acc, rememberApp = link)
+        if (tail != null) return Learned("끝자리 ${tail.drop(1)} 알림은 ${chosen.name}(으)로")
+        if (link) return Learned("이 앱 알림은 ${chosen.name}(으)로")
+        // 알림에 보인 금융사 이름이 그 통장 것이면 그 이름을 규칙으로 ("토스 알림에 하나은행 → 하나은행 생활비")
+        val word = com.simbio.don.notify.Institutions.mentioned(raw).firstOrNull { inst -> accountOf(inst, chosen) && inst != appInst }
+            ?.let { inst -> com.simbio.don.notify.Institutions.keys(inst).filter { it.length >= 3 && it in raw }.maxByOrNull { it.length } }
+            // 아니면 그 가게 이름 (같은 곳 결제는 같은 통장)
+            ?: after.label.trim().takeIf { !after.nameUnknown && it.length >= 2 && it in raw && !com.simbio.don.notify.Merchants.isGateway(it) }
+            ?: return Learned("이 기록만 고쳤어요")
+        addAccountWord(acc, word, pkg, fixDays = 30)
+        return Learned("${appInst?.name ?: "이 앱"} 알림에 '$word'이(가) 보이면 ${chosen.name}(으)로")
     }
 
     /**
@@ -2517,6 +2617,7 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
         // 월급날 새벽에 온 알림이 지난달에 적히지 않게, 새 달이 됐으면 먼저 시작한다
         rollOverLocked(n.postedAt)
         val rules = dao.appRulesNow().map { it.toRule() }
+        appNames = rules.associate { it.packageName to it.displayName }
         val result = NotificationParser.parse(n, rules, fxRateMap())
         val parsed = when (result) {
             is ParseResult.Payment -> result.payment
@@ -3008,9 +3109,11 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
 
     /** 알림의 잔액 [real]과 그 앱 자산(통장·현금)의 앱 잔액이 다르면 남겨 둔다 (같으면 지움) */
     private suspend fun checkBalanceLocked(pkg: String, real: Long, at: LocalDateTime) {
-        val account = dao.accountsNow().firstOrNull {
-            it.packageName == pkg && !it.hidden && enumOr(it.type, AccountType.ETC).let { t -> t == AccountType.BANK || t == AccountType.CASH }
-        } ?: return
+        val all = dao.accountsNow()
+        val bankLike = { a: AccountEntity -> !a.hidden && enumOr(a.type, AccountType.ETC).let { t -> t == AccountType.BANK || t == AccountType.CASH } }
+        val account = all.firstOrNull { it.packageName == pkg && bankLike(it) }
+            ?: institutionAccount(appInstitution(pkg), all.filter(bankLike))
+            ?: return
         // 늦게 읽은 옛 알림이면 그 뒤 기록까지 센 잔액과 견주게 되니 건너뛴다
         val sec = at.epochSecond()
         val later = dao.entriesBetweenNow(at.toLocalDate().toEpochDay(), Long.MAX_VALUE / 2).any { e ->
@@ -3406,6 +3509,27 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
         }
     }
 
+    /** 물어볼 알림의 짐작을 바꾼다 (AI가 짐작했지만 확실하지 않을 때 — 사용자가 누르면 적힌다) */
+    suspend fun updateAskGuess(itemId: Long, g: AskGuess) = locked {
+        dao.reviewItemsNow().firstOrNull { it.id == itemId && it.reason == ReviewReason.ASK.name }?.let { dao.updateReview(it.copy(guess = g.encode())) }
+    }
+
+    /** 통장을 짐작해 적은 알림 기록 (최근 [days]일) — AI가 골라 줄 것 */
+    suspend fun guessedAccountEntries(today: LocalDate = LocalDate.now(), days: Long = 7): List<EntryEntity> =
+        dao.allEntriesNow().filter { it.acctGuess && it.packageName != null && it.rawText != null && it.epochDay >= today.minusDays(days).toEpochDay() }
+
+    /** 그 기록의 통장을 정한다 — 사용자가 고칠 때와 같은 길이라 다음 같은 알림에도 반영된다 (끝자리·앱 잇기·글자 규칙) */
+    suspend fun settleAccount(entryId: Long, accountId: Long): Learned? {
+        val e = dao.entryNow(entryId) ?: return null
+        if (e.accountId == accountId) { dao.updateEntry(e.copy(acctGuess = false)); return null }
+        val n = e.copy(accountId = accountId, acctGuess = false)
+        dao.updateEntry(n)
+        return learnFromEdit(e, n)
+    }
+
+    /** 내 이름 (예금주)으로 보이는지 — AI에 이름 대신 "나"로만 보낼 때 */
+    suspend fun looksMine(p: ParsedPayment): Boolean = SelfTransfer.looksSelf(p, dao.settingsNow()?.ownerName)
+
     /** 확인함의 물어볼 것 (비서) */
     val askItems: Flow<List<ReviewItemEntity>> = dao.reviewItems().map { l -> l.filter { it.reason == com.simbio.don.notify.ReviewReason.ASK.name } }
 
@@ -3439,7 +3563,36 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
             shown.firstOrNull { t in com.simbio.don.notify.AccountHints.parse(it.tails) }?.let { return it }
         }
         AccountWords.match(shown, p.rawText.ifBlank { p.label }, p.packageName)?.let { return it }
-        return shown.firstOrNull { it.packageName == p.packageName }
+        shown.firstOrNull { it.packageName == p.packageName }?.let { return it }
+        // 앱이 아직 안 이어졌으면 그 앱 금융사의 내 자산 (이름으로)
+        return institutionAccount(appInstitution(p.packageName), shown)
+    }
+
+    /** 알림 앱 → 보이는 이름 (suspend가 아닌 곳에서도 금융사를 알아보려고 알림을 받을 때마다 새로) */
+    @Volatile private var appNames: Map<String, String> = emptyMap()
+
+    private fun appInstitution(pkg: String): com.simbio.don.notify.Institution? =
+        com.simbio.don.notify.Institutions.ofApp(pkg, appNames[pkg])?.takeIf { it.kind != com.simbio.don.notify.InstitutionKind.PAY }
+
+    /** 이 금융사의 내 자산 (이름으로 — 둘 이상이면 그 금융사 앱과 이은 것, 아니면 정하지 않음) */
+    private fun institutionAccount(inst: com.simbio.don.notify.Institution?, accounts: List<AccountEntity>, except: Long? = null): AccountEntity? {
+        inst ?: return null
+        val hits = accounts.filter { it.id != except && accountOf(inst, it) }
+        return hits.singleOrNull() ?: hits.firstOrNull { a -> a.packageName != null && a.packageName in inst.packages }
+    }
+
+    /** 증권사 자산이 없으면 만든다 (투자 — 옮긴 돈은 모은 돈으로). 은행은 이름이 겹칠 수 있어 만들지 않는다 */
+    private suspend fun newInstitutionAccountLocked(inst: com.simbio.don.notify.Institution): AccountEntity {
+        val accounts = dao.accountsNow()
+        institutionAccount(inst, accounts)?.let { return it }
+        val pkg = inst.packages.firstOrNull { p -> accounts.none { it.packageName == p } && (appNames.isEmpty() || p in appNames) }
+        val id = saveAccount(
+            AccountEntity(
+                name = inst.name, type = AccountType.INVEST.name, opening = 0,
+                sortOrder = (accounts.maxOfOrNull { it.sortOrder } ?: 0) + 1, packageName = pkg,
+            ),
+        )
+        return dao.accountsNow().first { it.id == id }
     }
 
     /**
@@ -3481,6 +3634,7 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
         val shown = accounts.filter { !it.hidden && it.id != mine?.id && enumOr(it.type, AccountType.ETC) != AccountType.CARD }
         val byApp = shown.filter { a -> a.packageName != null && a.packageName in inst.packages }
         if (byApp.size == 1) return byApp.single()
+        institutionAccount(inst, shown)?.let { return it }
         val word = inst.name.removeSuffix("은행").removeSuffix("뱅크").ifBlank { inst.name }
         return shown.filter { a -> word in a.name || inst.labelWords.any { it in a.name } }.singleOrNull()
     }
@@ -3607,7 +3761,12 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
         }
         val ownerSays = SelfTransfer.looksSelf(p, dao.settingsNow()?.ownerName)
         // 받는 은행이 적혀 있고("토뱅 심비오") 받는 사람이 나면 그 은행의 내 통장 (배운 것보다 먼저 — 알림이 직접 알려 준 것)
-        val counter = if (ownerSays) counterAccount(p, accounts, mine) else null
+        var counter = if (ownerSays) counterAccount(p, accounts, mine) else null
+        // 받는·보낸 쪽이 증권사인데 그 자산이 아직 없으면 만든다 ("출금 1,000,000원 삼성증권" → 하나은행 → 삼성증권)
+        if (counter == null && ownerSays) {
+            val inst = SelfTransfer.toFinancial(p) ?: com.simbio.don.notify.Banks.counter(p.rawText)
+            if (inst?.kind == com.simbio.don.notify.InstitutionKind.INVEST && inst != appInstitution(p.packageName)) counter = newInstitutionAccountLocked(inst)
+        }
         val other = when {
             counter != null -> counter.id
             // 같은 이름으로 여러 통장에 보냈으면 어느 쪽인지 정하지 않고 다른 쪽 알림을 기다린다
@@ -3620,7 +3779,8 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
         if (!self) return false
         // 내 돈인데 그 앱이 아직 자산이 아니면 새 내 통장으로
         if (mine == null && accounts.isNotEmpty()) mine = newOwnAccountLocked(p)
-        val otherHasApp = other?.let { id -> accounts.firstOrNull { it.id == id }?.packageName != null } ?: true
+        // (방금 만든 증권 자산도 보이게 새로 읽는다)
+        val otherHasApp = other?.let { id -> dao.accountsNow().firstOrNull { it.id == id }?.packageName != null } ?: true
         dao.insertEntry(
             EntryEntity(
                 epochDay = p.postedAt.toLocalDate().toEpochDay(),
@@ -3720,6 +3880,7 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
     private suspend fun newOwnAccountLocked(p: ParsedPayment): AccountEntity? {
         val accounts = dao.accountsNow()
         if (p.packageName in com.simbio.don.notify.DefaultApps.messagingPackages) return null
+        appInstitution(p.packageName)?.takeIf { it.kind == com.simbio.don.notify.InstitutionKind.INVEST }?.let { return newInstitutionAccountLocked(it) }
         val rule = dao.appRulesNow().firstOrNull { it.packageName == p.packageName }
         val tail = com.simbio.don.notify.AccountHints.tail(p.rawText)?.takeIf { it.startsWith("a") }
         val base = (rule?.displayName ?: "새 통장").replace(Regex("""\s*(앱|뱅킹|스타뱅킹|SOL|쏠)$"""), "").ifBlank { "새 통장" }
