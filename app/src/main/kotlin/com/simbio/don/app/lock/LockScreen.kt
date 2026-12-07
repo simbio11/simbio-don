@@ -104,7 +104,7 @@ fun LockScreen(onUnlock: () -> Unit) {
         }
         if (error && message?.endsWith("다시 해 보세요") == true) message = null
     }
-    PinPad("암호를 넣어 주세요", message ?: "미다스는 잠겨 있어요", error, enabled = waitMs == 0L) { pin ->
+    PinPad("암호를 넣어 주세요", message ?: "Midas는 잠겨 있어요", error, enabled = waitMs == 0L) { pin ->
         when (val r = AppLock.check(context, pin)) {
             AppLock.Result.Ok -> onUnlock()
             is AppLock.Result.Wrong -> { message = "암호가 달라요 (${r.left}번 남음)"; error = true }

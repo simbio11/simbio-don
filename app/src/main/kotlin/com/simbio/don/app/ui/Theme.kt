@@ -69,7 +69,7 @@ class DonPalette(
     val warnFill: Color = warn,
 ) {
     companion object {
-        /** 미다스 (0.45): 앱 아이콘처럼 상아·양피지 바탕 + 먹 글자 + 옛 금. 수입은 청금석 파랑, 지출은 로마 빨강, 좋음은 월계수 초록 */
+        /** Midas (0.45): 앱 아이콘처럼 상아·양피지 바탕 + 먹 글자 + 옛 금. 수입은 청금석 파랑, 지출은 로마 빨강, 좋음은 월계수 초록 */
         val Light = DonPalette(
             dark = false,
             bg = Color(0xFFF4F0E6), surface = Color(0xFFFFFDF8), surfaceAlt = Color(0xFFEFE9DC),
@@ -106,7 +106,7 @@ class DonPalette(
 enum class ThemeMode(val label: String) { SYSTEM("폰 설정 따라"), LIGHT("밝게"), DARK("어둡게") }
 
 /**
- * 색. 양피지 바탕 위에 상아 카드를 올리는 화면 (어둡게 모드에서는 따뜻한 먹색 바탕 위 짙은 카드) — 미다스 아이콘(먹 선 + 옛 금)과 어울리게.
+ * 색. 양피지 바탕 위에 상아 카드를 올리는 화면 (어둡게 모드에서는 따뜻한 먹색 바탕 위 짙은 카드) — Midas 아이콘(먹 선 + 옛 금)과 어울리게.
  * 현실 돈(원)은 금, 게임(모의 지갑·집)은 보라 카드로 나눈다. 두 영역이 섞여 보이면 안 된다.
  * 지금 색 벌은 [palette] — 앱이 켜질 때와 설정을 바꿀 때 바꾸고, 읽는 화면은 저절로 다시 그려진다.
  */
@@ -318,7 +318,7 @@ fun ScreenTitle(text: String, modifier: Modifier = Modifier, trailing: (@Composa
     }
 }
 
-/** 앱 이름 "미다스" — 월계관 옆얼굴(앱 아이콘 그림)을 흰 동그라미에 넣고, 이름은 고전풍(세리프) */
+/** 앱 이름 "Midas" — 월계관 옆얼굴(앱 아이콘 그림)을 흰 동그라미에 넣고, 이름은 고전풍(세리프) */
 @Composable
 fun AppName(fontSize: androidx.compose.ui.unit.TextUnit = 22.sp, modifier: Modifier = Modifier, logo: Boolean = true) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
@@ -334,7 +334,7 @@ fun AppName(fontSize: androidx.compose.ui.unit.TextUnit = 22.sp, modifier: Modif
             Spacer(Modifier.width((fontSize.value * 0.35f).dp))
         }
         Text(
-            "미다스",
+            "Midas",
             fontSize = fontSize,
             fontWeight = FontWeight.Bold,
             fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,

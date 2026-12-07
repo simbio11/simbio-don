@@ -179,7 +179,7 @@ object Backup {
         } catch (e: Exception) {
             throw BadBackup("백업 파일이 아니에요")
         }
-        if (root.optString("format") != FORMAT) throw BadBackup("미다스 백업 파일이 아니에요")
+        if (root.optString("format") != FORMAT) throw BadBackup("Midas 백업 파일이 아니에요")
         if (root.optInt("version") > VERSION) throw BadBackup("더 새 버전 앱에서 만든 백업이에요. 앱을 업데이트해 주세요")
         return try {
             Data(

@@ -989,7 +989,7 @@ class MainActivity : ComponentActivity() {
                 onResetLearned = { vm.resetLearned() },
                 onLearned = { open(Overlay.Learned) },
                 onAssistant = { open(Overlay.Assistant) },
-                onExport = { export.launch("미다스_내역_${LocalDate.now()}.csv") },
+                onExport = { export.launch("Midas_내역_${LocalDate.now()}.csv") },
                 reminderOn = reminderOn,
                 onReminder = { on ->
                     if (on && !DailyReminder.canNotify(this) && Build.VERSION.SDK_INT >= 33) {
@@ -1092,7 +1092,7 @@ class MainActivity : ComponentActivity() {
                 salary = home.salary,
                 salarySource = home.salarySource,
                 onSalary = { open(Overlay.Salary) },
-                onBackup = { backup.launch("미다스_백업_${LocalDate.now()}.json") },
+                onBackup = { backup.launch("Midas_백업_${LocalDate.now()}.json") },
                 onRestore = { restore.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) },
                 onCategories = { open(Overlay.Categories) },
                 onRecurringIncome = { open(Overlay.RecurringIncome) },
@@ -1410,7 +1410,7 @@ class MainActivity : ComponentActivity() {
                     "", o.date, if (o.date == home.today) ((now.hour + 1) * 60).coerceAtMost(23 * 60) else 9 * 60,
                 )
                 val choices = listOf(
-                    com.simbio.don.app.ui.CalendarChoice(com.simbio.don.app.calendar.LocalCalendar.CALENDAR_ID, "미다스 (이 앱 안)", com.simbio.don.app.calendar.LocalCalendar.COLOR),
+                    com.simbio.don.app.ui.CalendarChoice(com.simbio.don.app.calendar.LocalCalendar.CALENDAR_ID, "Midas (이 앱 안)", com.simbio.don.app.calendar.LocalCalendar.COLOR),
                 ) + if (phoneOn) cals.filter { it.writable }.map { com.simbio.don.app.ui.CalendarChoice(it.id, it.name.ifBlank { it.account }, it.color) } else emptyList()
                 com.simbio.don.app.ui.EventEditScreen(
                     initial = initial,

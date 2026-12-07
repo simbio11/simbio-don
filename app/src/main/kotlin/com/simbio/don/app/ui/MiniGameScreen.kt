@@ -171,13 +171,13 @@ private fun GameMenu(state: GameState, realOn: Boolean, real: Boolean, onReal: (
     }
 }
 
-/** 얼마일까? 상품 고르기: 실제 상품(네이버 쇼핑) · 미다스 몰 상품 */
+/** 얼마일까? 상품 고르기: 실제 상품(네이버 쇼핑) · Midas 몰 상품 */
 @Composable
 private fun QuizModes(realOn: Boolean, real: Boolean, onReal: (Boolean) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             com.simbio.don.app.ui.kit.FilterChip(realOn && real, { onReal(true) }, { Text("실제 상품") }, enabled = realOn)
-            com.simbio.don.app.ui.kit.FilterChip(!realOn || !real, { onReal(false) }, { Text("미다스 몰 상품") })
+            com.simbio.don.app.ui.kit.FilterChip(!realOn || !real, { onReal(false) }, { Text("Midas 몰 상품") })
         }
         Text(
             if (realOn) "실제 상품은 네이버 쇼핑 검색으로 지금 최저가를 불러와요. 보내는 건 \"운동화\" 같은 검색어뿐이에요."

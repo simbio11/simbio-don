@@ -21,7 +21,7 @@ import java.util.zip.GZIPOutputStream
 
 /**
  * 0.42: PC로 보내기 — 폴더 길 (하루판 폴더 동기화 docs/35와 같은 규칙, Tailscale 없이).
- * 미다스는 _sync/devices/dont/out/에 스냅샷 기록 하나를 남기고, PC 사본(pc/snapshot.json.gz)이 처리했다고 하면 지운다.
+ * Midas는 _sync/devices/dont/out/에 스냅샷 기록 하나를 남기고, PC 사본(pc/snapshot.json.gz)이 처리했다고 하면 지운다.
  */
 @RunWith(RobolectricTestRunner::class)
 class PcFolderTest {
@@ -50,7 +50,7 @@ class PcFolderTest {
     }
 
     @Test
-    fun `하루판 폴더를 고르면 _sync 안 미다스 자리에 하루판 기록 모양으로 남긴다`() {
+    fun `하루판 폴더를 고르면 _sync 안 Midas 자리에 하루판 기록 모양으로 남긴다`() {
         val root = tmp.newFolder("하루판")
         File(root, "_sync/devices/phone1/out").mkdirs()   // 하루판 폰의 자리는 건드리지 않는다
         val r = PcFolder.exchange(FileDir(root), body(), 0, "", 1_764_486_000_000, "0.42.0")

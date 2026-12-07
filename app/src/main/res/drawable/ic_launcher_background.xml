@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 미다스: 흰 바탕 (신화 시리즈 아이콘 — docs/icon-series.md) -->
+<!-- Midas: 흰 바탕 (신화 시리즈 아이콘 — docs/icon-series.md) -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
     <solid android:color="#FFFFFF" />
 </shape>

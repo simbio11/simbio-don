@@ -4,7 +4,7 @@ import com.simbio.don.app.R
 
 // 생성된 파일: tools/pixelart/make_art.py (v3/products16.py) — 직접 고치지 말고 스크립트를 고친 뒤 다시 돌린다.
 
-/** 미다스 몰 상품 id (core Catalog) → 16×16 도트 */
+/** Midas 몰 상품 id (core Catalog) → 16×16 도트 */
 object ProductIcons {
     val byId: Map<String, Int> = mapOf(
         "b1" to R.drawable.px16_p_b1,

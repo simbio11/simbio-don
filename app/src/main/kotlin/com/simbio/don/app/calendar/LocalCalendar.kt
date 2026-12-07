@@ -7,11 +7,11 @@ import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
 /**
- * 이 앱 안 캘린더 ("미다스 캘린더"): 폰 캘린더를 안 이었거나 폰에 남기기 싫은 일정. 일정 id는 폰 일정과 겹치지 않게 음수로 쓴다.
+ * 이 앱 안 캘린더 ("Midas 캘린더"): 폰 캘린더를 안 이었거나 폰에 남기기 싫은 일정. 일정 id는 폰 일정과 겹치지 않게 음수로 쓴다.
  */
 object LocalCalendar {
     const val CALENDAR_ID = -1L
-    const val NAME = "미다스 캘린더 (이 앱 안)"
+    const val NAME = "Midas 캘린더 (이 앱 안)"
     val COLOR: Int = 0xFF3D6BFF.toInt()
 
     fun eventId(entityId: Long): Long = -entityId
