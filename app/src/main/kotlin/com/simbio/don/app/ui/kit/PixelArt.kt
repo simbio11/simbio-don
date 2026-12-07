@@ -98,7 +98,7 @@ fun ItemKind.icon16(trash: Boolean = false): Int = when (this) {
 @Composable
 fun ItemIcon16(kind: ItemKind, size: Dp, modifier: Modifier = Modifier) = PixelImage(kind.icon16(), size, modifier)
 
-/** 돈't 몰 상품 그림 (없으면 물건 종류 그림) */
+/** 미다스 몰 상품 그림 (없으면 물건 종류 그림) */
 @DrawableRes
 fun Product.icon16(): Int = ProductIcons.byId[id] ?: kind.icon16()
 

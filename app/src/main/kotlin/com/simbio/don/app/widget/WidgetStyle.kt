@@ -10,39 +10,39 @@ import com.simbio.don.budget.GrassLevel
  * 투명하게 두면 배경화면이 비치므로, 어두운 배경화면이면 "어둡게"(밝은 글자)를 고른다.
  */
 data class WidgetStyle(val dark: Boolean, val opacity: Int = 100) {
-    val bg: Int get() = if (dark) 0xFF1C1E23.toInt() else 0xFFFFFFFF.toInt()
+    val bg: Int get() = if (dark) 0xFF1C1A16.toInt() else 0xFFFFFDF8.toInt()
 
     /** 내 캐릭터 위젯 바탕 (옅은 보라) */
-    val buddyBg: Int get() = if (dark) 0xFF221E36.toInt() else 0xFFF4F1FF.toInt()
+    val buddyBg: Int get() = if (dark) 0xFF261D2B.toInt() else 0xFFF5EEF6.toInt()
     val bgAlpha: Int get() = opacity.coerceIn(0, 100) * 255 / 100
 
     /** 바탕이 반 넘게 비치면 배경화면 위에서도 읽히게 흐린 글자를 한 단계씩 진하게 */
     val clear: Boolean get() = opacity < 50
 
     /** 비치는 바탕에서 글자 둘레에 두르는 테두리 색 (글자와 반대 밝기) */
-    val halo: Int get() = if (dark) 0xE60E1116.toInt() else 0xEBFFFFFF.toInt()
+    val halo: Int get() = if (dark) 0xE611100D.toInt() else 0xEBFFFDF8.toInt()
 
     /** 비치는 바탕에서 달력 칸 뒤에 까는 반투명 바탕 (밖의 날은 더 옅게) */
-    val scrim: Int get() = if (dark) 0xD9181B21.toInt() else 0xD9FFFFFF.toInt()
-    val scrimFaint: Int get() = if (dark) 0x8C181B21.toInt() else 0x8CFFFFFF.toInt()
+    val scrim: Int get() = if (dark) 0xD91C1A16.toInt() else 0xD9FFFDF8.toInt()
+    val scrimFaint: Int get() = if (dark) 0x8C1C1A16.toInt() else 0x8CFFFDF8.toInt()
 
     /** 비치는 바탕: 배경화면 위 흰 글자 + 그림자 (시스템 위젯처럼), 색은 밝은 쪽 */
     private val light: Boolean get() = dark || clear
 
-    val ink: Int get() = if (clear) 0xFFFFFFFF.toInt() else if (dark) 0xFFECEEF1.toInt() else 0xFF191F28.toInt()
-    val inkSoft: Int get() = if (clear) 0xF2FFFFFF.toInt() else if (dark) 0xFFB9C0C9.toInt() else 0xFF4E5968.toInt()
-    val inkMuted: Int get() = if (clear) 0xE0FFFFFF.toInt() else if (dark) 0xFF9AA3AD.toInt() else 0xFF8B95A1.toInt()
-    val inkFaint: Int get() = if (clear) 0xA6FFFFFF.toInt() else if (dark) 0xFF66707B.toInt() else 0xFFB0B8C1.toInt()
-    val real: Int get() = if (clear) 0xFF9DB8FF.toInt() else if (dark) 0xFF6E97FF.toInt() else 0xFF346AFF.toInt()
-    val expense: Int get() = if (clear) 0xFFFF9198.toInt() else if (dark) 0xFFFF6B74.toInt() else 0xFFE5484D.toInt()
-    val good: Int get() = if (clear) 0xFF6FE3A6.toInt() else if (dark) 0xFF34C98C.toInt() else 0xFF14A06A.toInt()
-    val goodSurface: Int get() = if (dark) 0xFF17352C.toInt() else 0xFFE8F7F0.toInt()
-    val game: Int get() = if (dark) 0xFFBBAEFF.toInt() else 0xFF5A3FE0.toInt()
+    val ink: Int get() = if (clear) 0xFFFFFFFF.toInt() else if (dark) 0xFFEFE9DC.toInt() else 0xFF1E1B16.toInt()
+    val inkSoft: Int get() = if (clear) 0xF2FFFFFF.toInt() else if (dark) 0xFFC8BFAD.toInt() else 0xFF4A4439.toInt()
+    val inkMuted: Int get() = if (clear) 0xE0FFFFFF.toInt() else if (dark) 0xFF9A917F.toInt() else 0xFF6B6356.toInt()
+    val inkFaint: Int get() = if (clear) 0xA6FFFFFF.toInt() else if (dark) 0xFF625B4F.toInt() else 0xFFB3AA99.toInt()
+    val real: Int get() = if (clear) 0xFFEBD08A.toInt() else if (dark) 0xFFD8B45C.toInt() else 0xFF8A6A1F.toInt()
+    val expense: Int get() = if (clear) 0xFFFF9198.toInt() else if (dark) 0xFFE8766B.toInt() else 0xFFB3362C.toInt()
+    val good: Int get() = if (clear) 0xFF6FE3A6.toInt() else if (dark) 0xFF8DBA6A.toInt() else 0xFF3F6B2A.toInt()
+    val goodSurface: Int get() = if (dark) 0xFF1D2A17.toInt() else 0xFFEEF4E6.toInt()
+    val game: Int get() = if (dark) 0xFFD6BEE2.toInt() else 0xFF5B3069.toInt()
 
     /** 달력 칸 바탕: 그날 잔디 색을 흐리게 (덜 쓸수록 조금 더 진한 초록, 넘긴 날은 옅은 빨강) */
     fun grassFaint(level: GrassLevel): Int = if (dark) {
         when (level) {
-            GrassLevel.EMPTY -> 0xFF262B32.toInt()
+            GrassLevel.EMPTY -> 0xFF2A2722.toInt()
             GrassLevel.OK -> 0xFF1B2E24.toInt()
             GrassLevel.LOW -> 0xFF1D3D2A.toInt()
             GrassLevel.NO_SPEND -> 0xFF1F4D31.toInt()
@@ -50,7 +50,7 @@ data class WidgetStyle(val dark: Boolean, val opacity: Int = 100) {
         }
     } else {
         when (level) {
-            GrassLevel.EMPTY -> 0xFFF2F4F6.toInt()
+            GrassLevel.EMPTY -> 0xFFEFE9DC.toInt()
             GrassLevel.OK -> 0xFFEDF9EF.toInt()
             GrassLevel.LOW -> 0xFFDDF4E3.toInt()
             GrassLevel.NO_SPEND -> 0xFFC9EDD4.toInt()

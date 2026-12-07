@@ -298,7 +298,7 @@ fun SettingsScreen(
                 color = DonColors.InkMuted,
             )
             Text(
-                "하루판도 같은 구글 캘린더를 써요 — 여기서 '새 일정 넣을 곳'을 구글 계정 캘린더로 고르면, 돈't·하루판(폰·PC)·폰 캘린더 앱·구글 캘린더 어디서 넣어도 모두 같은 일정이 보여요.",
+                "하루판도 같은 구글 캘린더를 써요 — 여기서 '새 일정 넣을 곳'을 구글 계정 캘린더로 고르면, 미다스·하루판(폰·PC)·폰 캘린더 앱·구글 캘린더 어디서 넣어도 모두 같은 일정이 보여요.",
                 fontSize = 12.sp,
                 color = DonColors.InkMuted,
             )
@@ -480,7 +480,7 @@ fun SettingsScreen(
                 }
             }
             if (onPinWidget == null) {
-                Text("홈 화면을 길게 눌러 위젯 → '돈't'를 고르세요.", fontSize = 12.sp, color = DonColors.InkSoft)
+                Text("홈 화면을 길게 눌러 위젯 → '미다스'를 고르세요.", fontSize = 12.sp, color = DonColors.InkSoft)
             }
             Divider(Modifier.padding(vertical = 4.dp))
             Text("위젯 색", fontSize = 15.sp, color = DonColors.Ink)
@@ -612,7 +612,7 @@ fun SettingsScreen(
 
         GameCard("네이버 쇼핑 검색 (선택)") {
             Text(
-                "돈't 몰에서 실제 상품 이름·값을 찾아 모의로 살 수 있어요. 네이버 개발자센터에서 '검색' API 애플리케이션을 만들고 " +
+                "미다스 몰에서 실제 상품 이름·값을 찾아 모의로 살 수 있어요. 네이버 개발자센터에서 '검색' API 애플리케이션을 만들고 " +
                     "Client ID·Secret을 넣어 주세요. 검색어만 네이버로 보내고, 가계부 기록은 보내지 않아요. 키는 이 폰에만 저장돼요.",
                 fontSize = 12.sp,
                 color = DonColors.InkSoft,
@@ -661,7 +661,7 @@ fun SettingsScreen(
         }
 
         Text(
-            "돈't $version · 아이콘: Material Symbols (Google, Apache License 2.0)",
+            "미다스 $version · 아이콘: Material Symbols (Google, Apache License 2.0)",
             fontSize = 11.sp,
             color = DonColors.InkMuted,
             modifier = Modifier.padding(horizontal = 4.dp),
@@ -817,8 +817,8 @@ fun PcSyncCard(onSend: () -> Unit) {
                 Text("폴더: ${com.simbio.don.app.pc.PcFolder.label(cfg.folder)}", fontSize = 13.sp, color = DonColors.Ink)
             }
             Text(
-                "하루판과 같이 Syncthing으로 맞추는 폴더(하루판 폴더 전체나 그 안의 _sync)를 고르세요. 돈't은 그 폴더에 파일만 남기고, " +
-                    "PC 하루판이 켜져 있을 때 읽어 가요 — PC가 꺼져 있어도 남겨 두었다가 켜지면 반영. 옮기는 건 Syncthing이 해요(돈't은 인터넷을 안 씀).",
+                "하루판과 같이 Syncthing으로 맞추는 폴더(하루판 폴더 전체나 그 안의 _sync)를 고르세요. 미다스는 그 폴더에 파일만 남기고, " +
+                    "PC 하루판이 켜져 있을 때 읽어 가요 — PC가 꺼져 있어도 남겨 두었다가 켜지면 반영. 옮기는 건 Syncthing이 해요(미다스는 인터넷을 안 씀).",
                 fontSize = 12.sp, color = DonColors.InkMuted,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

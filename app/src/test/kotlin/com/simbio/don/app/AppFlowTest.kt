@@ -306,7 +306,7 @@ class AppFlowTest {
         rule.onNodeWithText("모의 지갑").performScrollTo()
         shot("20b_house_bottom")
         rule.onAllNodesWithText("모의 쇼핑").onFirst().performScrollTo().performClick()
-        // 돈't 몰: 둘러보고 장바구니에 담아 결제
+        // 미다스 몰: 둘러보고 장바구니에 담아 결제
         waitText("많이 담는 물건")
         shot("47_mall")
         rule.onAllNodesWithText("무선 이어폰").onFirst().performScrollTo().performClick()
@@ -616,7 +616,7 @@ class AppFlowTest {
         fun buy(id: String, option: String?, date: LocalDate) {
             val p = com.simbio.don.game.Catalog.byId(id)!!
             kotlinx.coroutines.runBlocking {
-                repo.buyMock(p.name + (option?.let { " ($it)" } ?: ""), p.price, p.kind, "돈't 몰", date, java.time.LocalDateTime.now())
+                repo.buyMock(p.name + (option?.let { " ($it)" } ?: ""), p.price, p.kind, "미다스 몰", date, java.time.LocalDateTime.now())
             }
         }
         background {

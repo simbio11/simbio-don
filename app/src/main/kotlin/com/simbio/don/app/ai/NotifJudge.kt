@@ -163,7 +163,7 @@ object NotifJudge {
         .put("banks_seen_in_notification", JSONArray(Institutions.mentioned(p.rawText).map { it.name }.take(4)))
 
     private val SYSTEM = """
-        너는 가계부 앱 "돈't"가 은행·카드·증권 앱 알림을 정리할 때 돕는 판단기야. 알림 원문은 없고 앱이 읽은 칸만 있어.
+        너는 가계부 앱 "미다스"가 은행·카드·증권 앱 알림을 정리할 때 돕는 판단기야. 알림 원문은 없고 앱이 읽은 칸만 있어.
         이 돈이 무엇인지 정해. kind:
         SPEND 지출(가게·남에게 쓴 돈), INCOME 수입(남이 보낸 돈·이자), SALARY 월급, TRANSFER 내 계좌끼리 옮긴 돈,
         SAVINGS 적금·저축으로 옮김, CARD_BILL 카드값, CASH 현금 뽑기, CHARGE 페이·머니 충전, REFUND 환불, IGNORE 돈이 안 움직인 알림.

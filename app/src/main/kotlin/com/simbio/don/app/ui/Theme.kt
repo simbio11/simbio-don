@@ -1,5 +1,9 @@
 package com.simbio.don.app.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -65,34 +69,35 @@ class DonPalette(
     val warnFill: Color = warn,
 ) {
     companion object {
+        /** 미다스 (0.45): 앱 아이콘처럼 상아·양피지 바탕 + 먹 글자 + 옛 금. 수입은 청금석 파랑, 지출은 로마 빨강, 좋음은 월계수 초록 */
         val Light = DonPalette(
             dark = false,
-            bg = Color(0xFFF2F4F6), surface = Color(0xFFFFFFFF), surfaceAlt = Color(0xFFF2F4F6),
-            ink = Color(0xFF191F28), inkSoft = Color(0xFF4E5968), inkMuted = Color(0xFF6B7684), inkFaint = Color(0xFFB0B8C1),
-            line = Color(0xFFE5E8EB), onInk = Color(0xFFFFFFFF),
-            real = Color(0xFF346AFF), realDeep = Color(0xFF1F4FD8), realSurface = Color(0xFFEDF2FF),
-            game = Color(0xFF7B61FF), gameDeep = Color(0xFF5A3FE0), gameSurface = Color(0xFFF4F1FF),
-            highlight = Color(0xFFFFB800),
-            income = Color(0xFF346AFF), expense = Color(0xFFE5484D), transfer = Color(0xFF8B95A1),
-            warn = Color(0xFFD93340), warnSurface = Color(0xFFFFF0F1), good = Color(0xFF0B7A50), goodSurface = Color(0xFFE8F7F0),
-            fire = Color(0xFFE8590C), fireSurface = Color(0xFFFFF1E6), track = Color(0xFFF0F2F4),
-            realFill = Color(0xFF346AFF), gameFill = Color(0xFF6A4EF0), goodFill = Color(0xFF0F7F55), warnFill = Color(0xFFD42F3C),
+            bg = Color(0xFFF4F0E6), surface = Color(0xFFFFFDF8), surfaceAlt = Color(0xFFEFE9DC),
+            ink = Color(0xFF1E1B16), inkSoft = Color(0xFF4A4439), inkMuted = Color(0xFF6B6356), inkFaint = Color(0xFFB3AA99),
+            line = Color(0xFFE2DACA), onInk = Color(0xFFFFFDF8),
+            real = Color(0xFF8A6A1F), realDeep = Color(0xFF6B5016), realSurface = Color(0xFFF6EDD6),
+            game = Color(0xFF7A4A8C), gameDeep = Color(0xFF5B3069), gameSurface = Color(0xFFF5EEF6),
+            highlight = Color(0xFFC9A227),
+            income = Color(0xFF2F5D9E), expense = Color(0xFFB3362C), transfer = Color(0xFF8E877A),
+            warn = Color(0xFFB3362C), warnSurface = Color(0xFFFBEDEA), good = Color(0xFF3F6B2A), goodSurface = Color(0xFFEEF4E6),
+            fire = Color(0xFFC25A16), fireSurface = Color(0xFFFBEEE2), track = Color(0xFFEEE8DC),
+            realFill = Color(0xFF8A6A1F), gameFill = Color(0xFF6E3F80), goodFill = Color(0xFF3F6B2A), warnFill = Color(0xFFA8322A),
         )
 
-        /** 어두운 화면: 바탕은 거의 검정, 카드는 한 단계 밝게. 글자는 흰색 대신 살짝 회색으로 눈부심을 줄인다 */
+        /** 어두운 화면: 따뜻한 먹색 바탕, 카드는 한 단계 밝게, 글자는 상아색. 금은 글자용으로 밝게, 흰 글자 버튼은 진한 금 */
         val Dark = DonPalette(
             dark = true,
-            bg = Color(0xFF101114), surface = Color(0xFF1C1E23), surfaceAlt = Color(0xFF272A30),
-            ink = Color(0xFFECEEF1), inkSoft = Color(0xFFB9C0C9), inkMuted = Color(0xFF8B95A1), inkFaint = Color(0xFF5D6570),
-            line = Color(0xFF30343B), onInk = Color(0xFF191F28),
-            real = Color(0xFF4F83FF), realDeep = Color(0xFF9CB9FF), realSurface = Color(0xFF1A2442),
-            game = Color(0xFF8E78FF), gameDeep = Color(0xFFBBAEFF), gameSurface = Color(0xFF221E36),
-            highlight = Color(0xFFFFC533),
-            income = Color(0xFF5B8DFF), expense = Color(0xFFFF6369), transfer = Color(0xFF8B95A1),
-            warn = Color(0xFFFF5C68), warnSurface = Color(0xFF3A1D22), good = Color(0xFF2DBE84), goodSurface = Color(0xFF14302A),
-            fire = Color(0xFFFF8A4C), fireSurface = Color(0xFF3A2516), track = Color(0xFF2A2D33),
-            // 어두운 화면의 파랑·보라·초록·빨강은 글자용으로 밝아서, 흰 글자를 올리는 버튼은 한 단계 진하게
-            realFill = Color(0xFF2F66F0), gameFill = Color(0xFF6A4EF0), goodFill = Color(0xFF0F7F55), warnFill = Color(0xFFD42F3C),
+            bg = Color(0xFF11100D), surface = Color(0xFF1C1A16), surfaceAlt = Color(0xFF282520),
+            ink = Color(0xFFEFE9DC), inkSoft = Color(0xFFC8BFAD), inkMuted = Color(0xFF9A917F), inkFaint = Color(0xFF625B4F),
+            line = Color(0xFF36322B), onInk = Color(0xFF1E1B16),
+            real = Color(0xFFD8B45C), realDeep = Color(0xFFEBD08A), realSurface = Color(0xFF2C2414),
+            game = Color(0xFFB892C9), gameDeep = Color(0xFFD6BEE2), gameSurface = Color(0xFF261D2B),
+            highlight = Color(0xFFE3BE4F),
+            income = Color(0xFF7EA6E0), expense = Color(0xFFE8766B), transfer = Color(0xFF8E877A),
+            warn = Color(0xFFE8766B), warnSurface = Color(0xFF3A1F1B), good = Color(0xFF8DBA6A), goodSurface = Color(0xFF1D2A17),
+            fire = Color(0xFFE99155), fireSurface = Color(0xFF3A2717), track = Color(0xFF2A2722),
+            // 어두운 화면의 금·보라·초록·빨강은 글자용으로 밝아서, 흰 글자를 올리는 버튼은 진하게
+            realFill = Color(0xFF8A6A1F), gameFill = Color(0xFF6E3F80), goodFill = Color(0xFF3F6B2A), warnFill = Color(0xFFA8322A),
         )
     }
 }
@@ -101,8 +106,8 @@ class DonPalette(
 enum class ThemeMode(val label: String) { SYSTEM("폰 설정 따라"), LIGHT("밝게"), DARK("어둡게") }
 
 /**
- * 색. 밝은 회색 바탕 위에 흰 카드를 올리는 쇼핑앱식 화면 (어둡게 모드에서는 검정 바탕 위 짙은 회색 카드).
- * 현실 돈(원)은 파랑, 게임(모의 지갑·집)은 보라 카드로 나눈다. 두 영역이 섞여 보이면 안 된다.
+ * 색. 양피지 바탕 위에 상아 카드를 올리는 화면 (어둡게 모드에서는 따뜻한 먹색 바탕 위 짙은 카드) — 미다스 아이콘(먹 선 + 옛 금)과 어울리게.
+ * 현실 돈(원)은 금, 게임(모의 지갑·집)은 보라 카드로 나눈다. 두 영역이 섞여 보이면 안 된다.
  * 지금 색 벌은 [palette] — 앱이 켜질 때와 설정을 바꿀 때 바꾸고, 읽는 화면은 저절로 다시 그려진다.
  */
 object DonColors {
@@ -141,7 +146,7 @@ object DonColors {
     /** 별·뱃지 */
     val Highlight: Color get() = palette.highlight
 
-    /** 가계부 금액: 수입 파랑, 지출 빨강, 이체 회색 (가계부 앱 관례) */
+    /** 가계부 금액: 수입 청금석 파랑, 지출 빨강, 이체 회색 (가계부 앱 관례) */
     val Income: Color get() = palette.income
     val Expense: Color get() = palette.expense
     val Transfer: Color get() = palette.transfer
@@ -174,7 +179,7 @@ object DonColors {
     }
 
     /** 스낵바 (두 모드 모두 짙은 바탕) */
-    val Toast: Color get() = if (palette.dark) Color(0xFF3A3F47) else Color(0xFF191F28)
+    val Toast: Color get() = if (palette.dark) Color(0xFF3A352D) else Color(0xFF1E1B16)
 }
 
 private fun Typography.tuned(): Typography {
@@ -237,7 +242,7 @@ fun DonTheme(content: @Composable () -> Unit) {
             surfaceContainerLow = DonColors.Surface,
             surfaceContainerHigh = DonColors.Surface,
             surfaceContainerHighest = DonColors.SurfaceAlt,
-            surfaceContainerLowest = Color.White,
+            surfaceContainerLowest = DonColors.Surface,
             outline = DonColors.InkFaint,
             outlineVariant = DonColors.Line,
             error = DonColors.Warn,
@@ -274,7 +279,7 @@ fun PanelTitle(
     }
 }
 
-/** 실제 내 돈 영역 (흰 카드 + 파랑 글자) */
+/** 실제 내 돈 영역 (상아 카드 + 금 글자) */
 @Composable
 fun RealCard(
     title: String,
@@ -313,21 +318,30 @@ fun ScreenTitle(text: String, modifier: Modifier = Modifier, trailing: (@Composa
     }
 }
 
-/** 앱 이름 "돈't" — 't만 파랑 */
+/** 앱 이름 "미다스" — 월계관 옆얼굴(앱 아이콘 그림)을 흰 동그라미에 넣고, 이름은 고전풍(세리프) */
 @Composable
-fun AppName(fontSize: androidx.compose.ui.unit.TextUnit = 22.sp, modifier: Modifier = Modifier) {
-    Text(
-        androidx.compose.ui.text.buildAnnotatedString {
-            append("돈")
-            pushStyle(androidx.compose.ui.text.SpanStyle(color = DonColors.Real))
-            append("'t")
-            pop()
-        },
-        fontSize = fontSize,
-        fontWeight = FontWeight.ExtraBold,
-        color = DonColors.Ink,
-        modifier = modifier,
-    )
+fun AppName(fontSize: androidx.compose.ui.unit.TextUnit = 22.sp, modifier: Modifier = Modifier, logo: Boolean = true) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        if (logo) {
+            androidx.compose.foundation.Image(
+                androidx.compose.ui.res.painterResource(com.simbio.don.app.R.mipmap.ic_launcher_foreground),
+                contentDescription = null,
+                modifier = Modifier.size((fontSize.value * 1.7f).dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(Color.White)
+                    .border(1.dp, DonColors.Line, androidx.compose.foundation.shape.CircleShape),
+            )
+            Spacer(Modifier.width((fontSize.value * 0.35f).dp))
+        }
+        Text(
+            "미다스",
+            fontSize = fontSize,
+            fontWeight = FontWeight.Bold,
+            fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+            letterSpacing = 0.04.em,
+            color = DonColors.Ink,
+        )
+    }
 }
 
 /** 한 줄 소개 */

@@ -19,12 +19,12 @@ import java.util.zip.GZIPInputStream
  *
  * 하루판 폴더 동기화(생활관리 저장소 docs/35, Syncthing)와 같은 폴더·같은 규칙을 쓴다:
  *   <폴더>/_sync/pc/snapshot.json.gz          PC(하루판 서버)만 씀 — 처리한 기록 id(applied)·거절(rejected)·기기별 번호(seq)·화면 사본(items)
- *   <폴더>/_sync/devices/dont/out/<id>.json   돈't만 씀 — {"v":1,"id","seq","at","device":"dont","method":"POST","path":"money/snapshot","body":스냅샷,"label"}
+ *   <폴더>/_sync/devices/dont/out/<id>.json   미다스만 씀 — {"v":1,"id","seq","at","device":"dont","method":"POST","path":"money/snapshot","body":스냅샷,"label"}
  * PC 서버는 3초마다 devices/out을 번호 순서로 자기 API에 그대로 보낸다 → POST /money/snapshot (Tailscale로 보낼 때와 같은 곳·같은 내용).
  * PC 알림함에서 고친 칸(changes)은 PC 사본 items["money/changes"]로 온다 (서버가 실어 줄 때 — 없으면 한쪽으로만).
  *
- * 원칙: 한 파일은 한 기기만 쓴다(충돌 사본이 안 생기게). 돈't은 자기 out 파일만 만들고, PC가 처리했다고 적은 것만 지운다.
- * 보내는 내용은 Tailscale 길과 똑같다 (알림 글·메모·끝자리 없음). 폴더는 사용자가 고른 곳, 옮기는 건 사용자의 Syncthing (돈't은 인터넷을 안 씀).
+ * 원칙: 한 파일은 한 기기만 쓴다(충돌 사본이 안 생기게). 미다스는 자기 out 파일만 만들고, PC가 처리했다고 적은 것만 지운다.
+ * 보내는 내용은 Tailscale 길과 똑같다 (알림 글·메모·끝자리 없음). 폴더는 사용자가 고른 곳, 옮기는 건 사용자의 Syncthing (미다스는 인터넷을 안 씀).
  */
 
 /** 폴더 하나 — 실제 폰은 안드로이드 폴더 고르기(SAF), 시험은 일반 파일 */
@@ -204,14 +204,14 @@ object PcFolder {
         val id = PREFIX + nowMs + "-" + hash.take(8)
         val op = JSONObject()
             .put("v", 1).put("id", id).put("seq", seq).put("at", nowMs).put("device", DEVICE)
-            .put("method", "POST").put("path", PATH).put("body", body).put("label", "돈't 가계부")
+            .put("method", "POST").put("path", PATH).put("body", body).put("label", "미다스 가계부")
         val bytes = fit(op) ?: return Result("보낼 기록이 너무 많아요", changes, maxOf(lastSeq, pcSeq), lastHash, wrote = false, rejected = rejected)
         val sent = JSONObject(String(bytes, Charsets.UTF_8)).getJSONObject("body").optJSONArray("entries")?.length() ?: 0
         out.write("$id.json", bytes)
         runCatching {
             dev.write(
                 "device.json",
-                JSONObject().put("name", "돈't").put("app", appVersion.take(20))
+                JSONObject().put("name", "미다스").put("app", appVersion.take(20))
                     .put("at", OffsetDateTime.ofInstant(Instant.ofEpochMilli(nowMs), ZoneId.systemDefault()).withNano(0).toString())
                     .toString().toByteArray(Charsets.UTF_8),
             )

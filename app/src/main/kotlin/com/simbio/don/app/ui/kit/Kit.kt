@@ -499,7 +499,7 @@ private fun Category.look(): CategoryLook = when (this) {
     Category.EDUCATION -> CategoryLook(R.drawable.ic_school_fill, Color(0xFF4C6EF5))
     Category.BILLS -> CategoryLook(R.drawable.ic_home_fill, Color(0xFF5B6B80))
     Category.ETC -> CategoryLook(R.drawable.ic_more_horiz_fill, Color(0xFF8B95A1))
-    Category.SALARY -> CategoryLook(R.drawable.ic_payments_fill, Color(0xFF346AFF))
+    Category.SALARY -> CategoryLook(R.drawable.ic_payments_fill, Color(0xFF9A7A2E))
     Category.SIDE_INCOME -> CategoryLook(R.drawable.ic_bolt_fill, Color(0xFF14A06A))
     Category.ALLOWANCE -> CategoryLook(R.drawable.ic_redeem_fill, Color(0xFFE5508E))
     Category.INTEREST -> CategoryLook(R.drawable.ic_savings_fill, Color(0xFF0FA3B1))

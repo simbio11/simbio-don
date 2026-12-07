@@ -52,7 +52,7 @@ class CollectionRepoTest {
     /** 몰에서 사듯 이름 + (옵션) */
     private suspend fun buy(id: String, option: String? = null, day: Int = 24) {
         val p = Catalog.byId(id)!!
-        repo.buyMock(p.name + (option?.let { " ($it)" } ?: ""), p.price, p.kind, "돈't 몰", d(10, day), at(10, day))
+        repo.buyMock(p.name + (option?.let { " ($it)" } ?: ""), p.price, p.kind, "미다스 몰", d(10, day), at(10, day))
     }
 
     @Test
@@ -67,7 +67,7 @@ class CollectionRepoTest {
         assertFalse(repo.chooseTitle("오운완")) // 하나 모자람
 
         val p = Catalog.byId("e1")!!
-        repo.buyMock(p.name + " (화이트)", p.price, p.kind, "돈't 몰", d(11, 3), at(11, 3))
+        repo.buyMock(p.name + " (화이트)", p.price, p.kind, "미다스 몰", d(11, 3), at(11, 3))
         repo.settle(home(at(11, 9)).settleable.single(), at(11, 9), emptySet())
         val after = home(at(11, 9))
         assertEquals(listOf("오운완"), Sets.titles(Dex.gotIds(after.mockItems)))

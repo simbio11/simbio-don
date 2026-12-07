@@ -47,7 +47,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- 쇼핑 앱에서 "공유 → 돈't" → 모의 쇼핑 -->
+            <!-- 쇼핑 앱에서 "공유 → 미다스" → 모의 쇼핑 -->
             <intent-filter android:label="모의로 사기">
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />

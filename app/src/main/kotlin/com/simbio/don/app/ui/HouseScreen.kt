@@ -176,7 +176,7 @@ fun HouseScreen(
         GameCard("모의 지갑", icon = { Icon(UiIcon.WALLET, 18.dp, DonColors.Game) }) {
             Text(won(home.wallet), fontSize = 26.sp, fontWeight = FontWeight.Bold, color = DonColors.Ink)
             Text("이번 달 쓸 수 있는 돈에서 실제 지출과 아직 돌려받지 않은 모의 구매를 뺀 금액이에요.", fontSize = 12.sp, color = DonColors.InkSoft)
-            Text("쇼핑 앱에서 '공유 → 돈't'를 눌러도 바로 와요.", fontSize = 12.sp, color = DonColors.InkMuted)
+            Text("쇼핑 앱에서 '공유 → 미다스'를 눌러도 바로 와요.", fontSize = 12.sp, color = DonColors.InkMuted)
         }
 
         if (home.shipping.isNotEmpty()) {

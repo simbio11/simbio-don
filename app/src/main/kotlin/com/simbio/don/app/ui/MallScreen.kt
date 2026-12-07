@@ -61,8 +61,8 @@ import com.simbio.don.game.PriceTier
 import com.simbio.don.game.Product
 import kotlinx.coroutines.delay
 
-/** 돈't 몰에서 산 물건의 가게 이름 */
-const val MALL_NAME = "돈't 몰"
+/** 미다스 몰에서 산 물건의 가게 이름 */
+const val MALL_NAME = "미다스 몰"
 
 private sealed interface MallPage {
     data object Home : MallPage
@@ -78,7 +78,7 @@ private sealed interface MallPage {
 }
 
 /**
- * 돈't 몰: 모의 쇼핑 전용 쇼핑몰. 진짜 쇼핑몰처럼 고르고 담고 결제하지만 돈은 모의 지갑(가짜 돈)에서만 빠진다.
+ * 미다스 몰: 모의 쇼핑 전용 쇼핑몰. 진짜 쇼핑몰처럼 고르고 담고 결제하지만 돈은 모의 지갑(가짜 돈)에서만 빠진다.
  * 상품은 직접 만든 목록이고, 네이버 쇼핑 검색 키를 넣었으면 실제 상품 이름·값도 찾아볼 수 있다 (검색어만 보냄).
  */
 @Composable
@@ -245,7 +245,7 @@ private fun MallHome(
             ProductGrid(Catalog.popular(), salary) { onOpen(it, MALL_NAME) }
             Text("모든 물건", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = DonColors.Ink)
         }
-        if (found.isEmpty()) Text("'$query'은(는) 돈't 몰에 없어요.", fontSize = 13.sp, color = DonColors.InkMuted)
+        if (found.isEmpty()) Text("'$query'은(는) 미다스 몰에 없어요.", fontSize = 13.sp, color = DonColors.InkMuted)
         ProductGrid(found, salary) { onOpen(it, MALL_NAME) }
 
         if (query.isNotBlank()) {

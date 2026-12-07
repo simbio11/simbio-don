@@ -149,7 +149,7 @@ object PhoneCalendar {
     fun delete(c: Context, eventId: Long): Boolean =
         isOn(c) && runCatching { source(c)?.delete(eventId) == true }.getOrDefault(false)
 
-    fun budgetMemo(budget: Long?): String = budget?.let { "돈't 예산 %,d원".format(it) }.orEmpty()
+    fun budgetMemo(budget: Long?): String = budget?.let { "미다스 예산 %,d원".format(it) }.orEmpty()
 }
 
 /** 일정 하나를 [from]~[to] 안의 날마다 펼친다 */

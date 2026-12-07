@@ -62,7 +62,7 @@ private val SHADOW = Color(0x2E2B2234)
 private enum class DexTab(val label: String) { DEX("도감"), SETS("세트·칭호") }
 
 /**
- * 도감: 돈't 몰 상품 한 칸씩, 모의로 사서 도착하면 채워진다 (비우거나 분리수거해도 남는다).
+ * 도감: 미다스 몰 상품 한 칸씩, 모의로 사서 도착하면 채워진다 (비우거나 분리수거해도 남는다).
  * 세트: 네 개를 다 모으면 칭호를 받아 집에 단다. 금액이 아니라 모은 가짓수로 매긴다.
  */
 @Composable
@@ -100,7 +100,7 @@ private fun DexPage(entries: List<DexEntry>, others: List<com.simbio.don.game.De
         }
         ProgressLine(count.toFloat() / entries.size.coerceAtLeast(1))
         Text("모의로 사서 주말 결산 때 도착하면 칸이 채워져요. 비우거나 분리수거해도 남아요.", fontSize = 12.sp, color = DonColors.InkSoft)
-        if (count == 0) SmallButton(onClick = onMall, containerColor = DonColors.Game) { Text("돈't 몰 가기") }
+        if (count == 0) SmallButton(onClick = onMall, containerColor = DonColors.Game) { Text("미다스 몰 가기") }
     }
     open?.let { DexDetail(it) { open = null } }
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
@@ -183,7 +183,7 @@ private fun DexDetail(e: DexEntry, onClose: () -> Unit) {
                     e.best?.takeIf { it != CardGrade.NORMAL }?.let { GradeBadge(it) }
                 }
             } else {
-                Text("돈't 몰에서 모의로 사고 주말 결산 때 예산을 지키면 채워져요", fontSize = 12.sp, color = DonColors.InkMuted)
+                Text("미다스 몰에서 모의로 사고 주말 결산 때 예산을 지키면 채워져요", fontSize = 12.sp, color = DonColors.InkMuted)
             }
             Sets.all.filter { e.product.id in it.productIds }.takeIf { it.isNotEmpty() }?.let { sets ->
                 Text("세트: " + sets.joinToString { it.name }, fontSize = 12.sp, color = DonColors.GameDeep, fontWeight = FontWeight.SemiBold)
