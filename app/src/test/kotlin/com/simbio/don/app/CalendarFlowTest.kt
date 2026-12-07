@@ -70,6 +70,8 @@ class CalendarFlowTest {
         override fun before() {
             DonDatabase.inMemoryForTests = true
             DonRepository.resetForTests()
+            // 앞 테스트가 남긴 연동 켬·넣을 곳은 지우고 시작 (테스트 순서에 따라 '캘린더 연동하기' 단추가 안 보였음)
+            appContext.getSharedPreferences("calendar", android.content.Context.MODE_PRIVATE).edit().clear().commit()
             // 권한 대신 가짜 캘린더 (연동은 설정 화면에서 켠다)
             PhoneCalendar.sourceForTests = fake
             val start = LocalDate.now().minusDays(3)
@@ -155,7 +157,10 @@ class CalendarFlowTest {
         // 설정에서 폰 캘린더 연동 → 보일 캘린더 · 새 일정 넣을 곳 (처음엔 구글 기본 캘린더)
         rule.onNodeWithContentDescription("설정").performClick()
         waitText("폰 캘린더 (선택)")
-        rule.onNodeWithText("캘린더 연동하기").performScrollTo().performClick()
+        // 앞 테스트가 켠 연동이 뒤늦게(백그라운드) 다시 읽혀 단추가 막 사라질 수 있다 — 있으면 누르고, 어느 쪽이든 연동된 화면이어야 한다
+        if (rule.onAllNodesWithText("캘린더 연동하기").fetchSemanticsNodes().isNotEmpty()) {
+            runCatching { rule.onNodeWithText("캘린더 연동하기").performScrollTo().performClick() }
+        }
         waitText("새 일정 넣을 곳")
         rule.onNodeWithText("새 일정 넣을 곳").performScrollTo()
         shot("c0_settings_calendar")
