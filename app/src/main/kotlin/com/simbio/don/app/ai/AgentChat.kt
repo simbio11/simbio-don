@@ -101,6 +101,11 @@ class AgentChat(
                 "goals_and_plans" -> "목표·계획 봄"
                 "rules" -> "배운 규칙 봄"
                 "word_rule_preview" -> "맞는 알림 찾음 · ${count ?: "?"}건"
+                "classify_rules" -> "내 분류 규칙 봄 · ${count ?: "?"}개"
+                "read_notification" -> "알림 읽어 봄"
+                "classify_rule_preview" -> "규칙에 맞는 기록 찾음 · ${count ?: "?"}건"
+                "budget_status" -> "예산 봄"
+                "find_duplicates" -> "중복 찾음 · ${count ?: "?"}쌍"
                 else -> if (name.startsWith("propose_")) "바꿀 것 제안" else name
             }
         }

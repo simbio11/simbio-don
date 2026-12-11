@@ -116,19 +116,41 @@ class PaymentListenerService : NotificationListenerService() {
             (extras.getCharSequence(Notification.EXTRA_TITLE) ?: extras.getCharSequence(Notification.EXTRA_TITLE_BIG))?.toString().orEmpty().trim()
 
         /**
-         * 알림 본문: 펼친 글(없으면 한 줄 글) + 여러 줄 알림의 줄들 + 작은 글·요약. 가게 이름이 한 줄 글 말고
-         * 다른 칸에만 오는 앱이 있어서 다 모은다 (같은 글은 한 번만). 금액은 앞에서부터 찾으니 본문이 먼저.
+         * 알림 본문: 펼친 글 + 한 줄 글(펼친 글에 없을 때) + 여러 줄 알림의 줄들 + 대화형 알림(문자)의 가장 새 메시지 + 작은 글·요약.
+         * 가게 이름이 한 줄 글 말고 다른 칸에만 오는 앱이 있어서 다 모은다 (같은 글은 한 번만, 다른 칸이 이미 담고 있으면 빼고).
+         * 금액은 앞에서부터 찾으니 본문이 먼저. 0.46: 한 줄 글·대화형 메시지도 읽는다.
          */
         fun textOf(extras: android.os.Bundle): String {
-            val main = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
+            val big = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
+            val one = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
             val lines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.map { it.toString() }.orEmpty()
             val extra = listOf(Notification.EXTRA_SUB_TEXT, Notification.EXTRA_SUMMARY_TEXT, Notification.EXTRA_INFO_TEXT)
                 .mapNotNull { extras.getCharSequence(it)?.toString() }
+            return joinParts(listOf(big, one) + lines + listOfNotNull(lastMessage(extras)) + extra)
+        }
+
+        /** 겹치는 글을 빼고 잇는다: 이미 있는 글 안에 든 것은 버리고, 새 글이 이미 있는 글을 담으면 그 자리를 바꾼다 */
+        fun joinParts(all: List<String>): String {
             val parts = mutableListOf<String>()
-            (listOf(main) + lines + extra).map { it.trim() }.filter { it.isNotEmpty() }.forEach { p ->
-                if (parts.none { p in it }) parts += p
+            fun key(s: String) = s.replace(Regex("\\s+"), "")
+            all.map { it.trim() }.filter { it.isNotEmpty() }.forEach { p ->
+                val k = key(p)
+                if (parts.any { k in key(it) }) return@forEach
+                val i = parts.indexOfFirst { key(it) in k }
+                if (i >= 0) {
+                    parts[i] = p
+                    // 바꾼 글이 담은 다른 조각도 뺀다
+                    parts.removeAll { it !== p && key(it) in k }
+                } else parts += p
             }
             return parts.joinToString("\n")
+        }
+
+        /** 대화형 알림(문자 앱 등)의 가장 새 메시지 글 */
+        private fun lastMessage(extras: android.os.Bundle): String? {
+            @Suppress("DEPRECATION")
+            val msgs = runCatching { extras.getParcelableArray(Notification.EXTRA_MESSAGES) }.getOrNull() ?: return null
+            return msgs.mapNotNull { (it as? android.os.Bundle)?.getCharSequence("text")?.toString() }.lastOrNull { it.isNotBlank() }
         }
 
         private const val SEEN_THROTTLE_MS = 60 * 60 * 1000L

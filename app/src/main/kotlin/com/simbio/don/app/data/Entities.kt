@@ -32,6 +32,8 @@ data class SettingsEntity(
      * 카드 결제처럼 분명한 건 그대로 적는다. 새로 설치한 앱·업데이트한 앱은 켜져 있다 (DB 기본값 1).
      */
     @ColumnInfo(defaultValue = "1") val askFirst: Boolean = false,
+    /** 내 분류 규칙 (0.46, [com.simbio.don.notify.ClassifyRules] 저장 글) — "이 글자면 무시", "편의점이면 생활비 지출" */
+    @ColumnInfo(defaultValue = "") val classifyRules: String = "",
 )
 
 /** 고정 지출. [day]를 정하면 그날 가계부에 자동으로 적는다 (그 전에 결제 알림이 오면 알림으로). */

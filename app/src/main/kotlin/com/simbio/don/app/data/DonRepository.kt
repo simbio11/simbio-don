@@ -2629,6 +2629,8 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
         val since = n.postedAt.minus(ReviewPolicy.DUPLICATE_WINDOW).epochSecond()
         val recentEntries = dao.notificationEntriesSince(since)
         val inbox = dao.reviewItemsNow().filter { it.postedAtEpochSecond >= since }
+        // 0.46: 내 분류 규칙에 맞아 종류를 정한 알림 (지출·수입·환불은 아래 보통 흐름으로 짝 찾기까지 하고 분류만 규칙대로)
+        var ruled: com.simbio.don.notify.ClassifyRule? = null
         // 같은 앱이 같은 알림을 다시 올린 것 (앱을 다시 켠 뒤 갱신된 알림 등) — 이미 센 것
         if (parsed != null) {
             val at = parsed.postedAt.epochSecond()
@@ -2638,13 +2640,25 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
             } ||
                 inbox.any { it.packageName == parsed.packageName && it.amount == parsed.amount && it.postedAtEpochSecond == at }
             if (seen) return@locked
+            // 0.46: 내 분류 규칙이 가장 먼저 (위에서부터 처음 맞는 것) — 묻지 않고 규칙대로
+            classifyRuleFor(parsed)?.let { r ->
+                countClassifyHitLocked(r.id)
+                if (r.action == com.simbio.don.notify.ClassifyAction.IGNORE) return@locked
+                val before = dao.maxEntryId() ?: 0L
+                if (applyClassifyDirectLocked(parsed, r)) {
+                    parsed.balanceAfter?.let { checkBalanceLocked(parsed.packageName, it, parsed.postedAt) }
+                    if ((dao.maxEntryId() ?: 0L) > before) { autoLinkPlansLocked(n.postedAt.toLocalDate()); autoMatchLocked(n.postedAt.toLocalDate()) }
+                    return@locked
+                }
+                ruled = r
+            }
             // 애매한 알림은 바로 적지 않고 비서가 짐작해서 묻는다 (설정 "물어보고 적기"), 기억한 알림은 전에 고른 대로
-            if (askOrRememberLocked(n, parsed, result is ParseResult.Unclassified)) {
+            if (ruled == null && askOrRememberLocked(n, parsed, result is ParseResult.Unclassified)) {
                 parsed.balanceAfter?.let { checkBalanceLocked(parsed.packageName, it, parsed.postedAt) }
                 return@locked
             }
             // 카드값·현금 뽑기·페이 충전·적금은 지출·수입이 아니라 내 돈끼리 옮긴 것
-            val move = moveKind(parsed)
+            val move = if (ruled == null) moveKind(parsed) else null
             if (move != null) {
                 insertMove(parsed, move, recentEntries)
                 parsed.balanceAfter?.let { checkBalanceLocked(parsed.packageName, it, parsed.postedAt) }
@@ -2652,7 +2666,7 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
             }
         }
         // 내 통장끼리 옮긴 돈: 수입·지출이 아니라 이체 한 건으로 (다른 쪽 알림은 합치고, 배운 통장·짝·내 이름으로 알아본다)
-        if (parsed != null && handleOwnMoveLocked(parsed)) {
+        if (parsed != null && ruled == null && handleOwnMoveLocked(parsed)) {
             parsed.balanceAfter?.let { checkBalanceLocked(parsed.packageName, it, parsed.postedAt) }
             return@locked
         }
@@ -2670,7 +2684,8 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
 
         val owner = dao.settingsNow()?.ownerName
         val lastId = dao.maxEntryId() ?: 0L
-        val decision = ReviewPolicy.decide(result, (recent + pending).map { it.first }, fixed)
+        val forced = ruled?.let { r -> parsed?.let { classifyForced(it, r) } }
+        val decision = ReviewPolicy.decide(forced?.let { ParseResult.Payment(it) } ?: result, (recent + pending).map { it.first }, fixed)
         when (val d = decision) {
             null -> Unit
             is Decision.Exchange -> insertExchange(d.payment)
@@ -2716,6 +2731,8 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
                 ),
             )
         }
+        // 내 분류 규칙의 분류·이름·통장을 방금 적은(합친) 기록에
+        if (ruled != null && forced != null) adjustClassifiedLocked(ruled!!, forced, lastId)
         // 알림에 온 잔액과 앱 잔액 견주기 (확인함으로 간 것은 아직 안 센 것이라 빼고)
         if (parsed?.balanceAfter != null && decision != null && decision !is Decision.NeedsReview) {
             checkBalanceLocked(parsed.packageName, parsed.balanceAfter!!, parsed.postedAt)
@@ -3558,6 +3575,178 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
     suspend fun setAskFirst(on: Boolean) {
         val s = dao.settingsNow() ?: return
         dao.saveSettings(s.copy(askFirst = on))
+    }
+
+    // ── 내 분류 규칙 (0.46) ──────────────────────────────────
+    // "이 글자가 보이면 무시", "편의점이면 생활비 지출"처럼 사용자가(또는 AI 제안을 눌러) 정한 규칙. 알림이 오면 가장 먼저 본다.
+
+    val classifyRules: Flow<List<com.simbio.don.notify.ClassifyRule>> = dao.settings().map { com.simbio.don.notify.ClassifyRules.decode(it?.classifyRules) }
+
+    suspend fun classifyRulesNow(): List<com.simbio.don.notify.ClassifyRule> = com.simbio.don.notify.ClassifyRules.decode(dao.settingsNow()?.classifyRules)
+
+    private suspend fun saveClassifyRulesLocked(rules: List<com.simbio.don.notify.ClassifyRule>) {
+        val s = dao.settingsNow() ?: throw IllegalStateException("아직 시작 설정을 안 했어요")
+        dao.saveSettings(s.copy(classifyRules = com.simbio.don.notify.ClassifyRules.encode(rules)))
+    }
+
+    /** 규칙 더하기(id 0)·고치기. [top]이면 맨 위로 (가장 먼저 본다), 아니면 제자리(새 규칙은 맨 아래). 저장한 규칙을 돌려준다 */
+    suspend fun saveClassifyRule(rule: com.simbio.don.notify.ClassifyRule, top: Boolean = false): com.simbio.don.notify.ClassifyRule = locked {
+        val now = classifyRulesNow()
+        val clean = rule.copy(
+            words = com.simbio.don.notify.ClassifyRules.cleanWords(rule.words),
+            notWords = com.simbio.don.notify.ClassifyRules.cleanWords(rule.notWords),
+            label = rule.label?.trim()?.take(40)?.ifBlank { null },
+            category = rule.category?.trim()?.ifBlank { null },
+            note = rule.note.trim().take(80),
+        )
+        require(clean.words.isNotEmpty()) { "찾을 글자가 필요해요" }
+        val saved = if (clean.id <= 0L) clean.copy(id = (now.maxOfOrNull { it.id } ?: 0L) + 1, hits = 0) else clean
+        val idx = now.indexOfFirst { it.id == saved.id }
+        val rest = now.filter { it.id != saved.id }
+        val next = when {
+            top -> listOf(saved) + rest
+            idx >= 0 -> rest.toMutableList().apply { add(idx.coerceAtMost(size), saved) }
+            else -> rest + saved
+        }
+        saveClassifyRulesLocked(next)
+        saved
+    }
+
+    suspend fun deleteClassifyRule(id: Long) = locked { saveClassifyRulesLocked(classifyRulesNow().filter { it.id != id }) }
+
+    /** 규칙 순서 바꾸기: [toIndex] 자리로 (0이 맨 위) */
+    suspend fun moveClassifyRule(id: Long, toIndex: Int) = locked {
+        val now = classifyRulesNow()
+        val r = now.firstOrNull { it.id == id } ?: return@locked
+        val rest = now.filter { it.id != id }.toMutableList()
+        rest.add(toIndex.coerceIn(0, rest.size), r)
+        saveClassifyRulesLocked(rest)
+    }
+
+    private fun classifyInput(pkg: String?, raw: String?, label: String, amount: Long, income: Boolean) =
+        com.simbio.don.notify.ClassifyRule.Input(pkg.orEmpty(), raw.orEmpty() + "\n" + label, amount, income)
+
+    private suspend fun classifyRuleFor(p: ParsedPayment): com.simbio.don.notify.ClassifyRule? {
+        val rules = classifyRulesNow()
+        if (rules.isEmpty()) return null
+        return com.simbio.don.notify.ClassifyRules.first(
+            rules, classifyInput(p.packageName, p.rawText, p.label, p.amount, p.action == RuleAction.INCOME || p.action == RuleAction.REFUND),
+        )
+    }
+
+    private suspend fun countClassifyHitLocked(id: Long) =
+        saveClassifyRulesLocked(classifyRulesNow().map { if (it.id == id) it.copy(hits = it.hits + 1) else it })
+
+    /**
+     * 이체·저축·카드값·현금·충전·고정 지출·월급 규칙은 바로 그대로 적는다 (처리했으면 true).
+     * 지출·수입·환불은 false — 보통 흐름(다른 앱에 온 같은 돈 합치기·고정 지출·환불 짝)으로 적고 분류만 규칙대로 ([adjustClassifiedLocked]).
+     */
+    private suspend fun applyClassifyDirectLocked(p: ParsedPayment, r: com.simbio.don.notify.ClassifyRule): Boolean {
+        val kind = AskKind.valueOf(r.action.name)
+        if (kind == AskKind.SPEND || kind == AskKind.INCOME || kind == AskKind.REFUND || kind == AskKind.IGNORE) return false
+        val move = kind == AskKind.TRANSFER || kind == AskKind.SAVINGS
+        // 확인한 이체의 다른 쪽 알림이면 그쪽에 합친다 (두 번 적지 않게)
+        if (move && absorbOwnMoveLocked(p)) return true
+        val q = r.label?.let { p.copy(label = it, nameUnknown = false) } ?: p
+        val income = p.action == RuleAction.INCOME
+        val own = ownAccountOf(p, dao.accountsNow())?.id
+        val g = AskGuess(
+            kind,
+            from = r.fromAccount ?: if (!income && kind != AskKind.SALARY && kind != AskKind.FIXED) own else null,
+            to = r.toAccount ?: if (income || kind == AskKind.SALARY) own else null,
+            category = r.category,
+        )
+        applyAskLocked(q, g, paired = false)
+        return true
+    }
+
+    /** 지출·수입·환불 규칙: 알림의 방향·이름을 규칙대로 바꾼 것 */
+    private fun classifyForced(p: ParsedPayment, r: com.simbio.don.notify.ClassifyRule): ParsedPayment {
+        val action = when (r.action) {
+            com.simbio.don.notify.ClassifyAction.SPEND -> RuleAction.SPEND
+            com.simbio.don.notify.ClassifyAction.INCOME -> RuleAction.INCOME
+            com.simbio.don.notify.ClassifyAction.REFUND -> RuleAction.REFUND
+            else -> p.action
+        }
+        return p.copy(action = action, label = r.label ?: p.label, nameUnknown = r.label == null && p.nameUnknown)
+    }
+
+    /** 방금 적은(또는 다른 앱 기록에 합친) 기록에 규칙의 분류·이름·통장을 */
+    private suspend fun adjustClassifiedLocked(r: com.simbio.don.notify.ClassifyRule, p: ParsedPayment, lastId: Long) {
+        val at = p.postedAt.epochSecond()
+        val hit = dao.notificationEntriesSince(at - 3_600).filter { e ->
+            (e.id > lastId && e.packageName == p.packageName && e.postedAtEpochSecond == at) ||
+                (p.packageName in e.mergedFrom.split(',') && e.amount == p.amount)
+        }.maxByOrNull { it.id } ?: return
+        if (hit.type == EntryType.TRANSFER.name) return
+        val income = hit.type == EntryType.INCOME.name
+        val acc = if (income) r.toAccount else r.fromAccount
+        val next = hit.copy(
+            category = r.category ?: hit.category,
+            label = r.label ?: hit.label,
+            accountId = acc ?: hit.accountId,
+            acctGuess = if (acc != null) false else hit.acctGuess,
+        )
+        if (next != hit) dao.updateEntry(next)
+    }
+
+    /** 규칙에 맞는 최근 기록·답 안 한 질문 (폰 안에서 알림 글로 찾는다) */
+    data class ClassifyPreview(val entries: List<EntryEntity>, val asks: List<ReviewItemEntity>)
+
+    suspend fun classifyMatches(rule: com.simbio.don.notify.ClassifyRule, days: Long = 60, today: LocalDate = LocalDate.now()): ClassifyPreview {
+        val r = rule.copy(enabled = true)
+        val since = today.minusDays(days).toEpochDay()
+        val es = dao.allEntriesNow().filter { e ->
+            e.epochDay >= since && e.rawText != null &&
+                r.matches(classifyInput(e.packageName, e.rawText, e.label, e.amount, e.type == EntryType.INCOME.name || e.type == EntryType.REFUND.name))
+        }
+        val asks = askItemsNow().filter { q -> r.matches(classifyInput(q.packageName, q.rawText, q.label, q.amount, q.action == RuleAction.INCOME.name || q.action == RuleAction.REFUND.name)) }
+        return ClassifyPreview(es, asks)
+    }
+
+    /**
+     * 아직 답하지 않은 질문 중 규칙에 맞는 것을 규칙대로 답한다 (답한 수). [onlyId]를 주면 그 규칙만.
+     * 무시 규칙에 맞는 질문은 적지 않고 지운다.
+     */
+    suspend fun applyClassifyToAsks(onlyId: Long? = null): Int = locked {
+        val rules = classifyRulesNow().filter { onlyId == null || it.id == onlyId }
+        if (rules.isEmpty()) return@locked 0
+        var n = 0
+        dao.reviewItemsNow().filter { it.reason == ReviewReason.ASK.name }.forEach { q ->
+            val income = q.action == RuleAction.INCOME.name || q.action == RuleAction.REFUND.name
+            val r = com.simbio.don.notify.ClassifyRules.first(rules, classifyInput(q.packageName, q.rawText, q.label, q.amount, income)) ?: return@forEach
+            if (r.action != com.simbio.don.notify.ClassifyAction.IGNORE) {
+                val kind = AskKind.valueOf(r.action.name)
+                val old = AskGuess.decode(q.guess)
+                val keep = old?.kind == kind
+                val g = AskGuess(kind, r.fromAccount ?: old?.from?.takeIf { keep || kind == AskKind.SPEND }, r.toAccount ?: old?.to?.takeIf { keep || kind == AskKind.INCOME }, r.category)
+                val p = q.toParsed().let { p -> r.label?.let { p.copy(label = it, nameUnknown = false) } ?: p }
+                val paired = q.rawText.contains(AskGuess.PAIR_SEP) && kind == AskKind.TRANSFER
+                applyAskLocked(p, g, paired)
+            }
+            dao.deleteReview(q)
+            countClassifyHitLocked(r.id)
+            n++
+        }
+        n
+    }
+
+    /** 지출·수입 규칙의 분류·이름을 [days]일 안의 맞는 기록에도 (고친 수). 다른 종류 규칙은 지난 기록을 건드리지 않는다 */
+    suspend fun fixWithClassifyRule(id: Long, days: Long = 60, today: LocalDate = LocalDate.now()): Int = locked {
+        val r = classifyRulesNow().firstOrNull { it.id == id } ?: return@locked 0
+        if (r.category == null && r.label == null) return@locked 0
+        val types = when (r.action) {
+            com.simbio.don.notify.ClassifyAction.SPEND, com.simbio.don.notify.ClassifyAction.FIXED -> setOf(EntryType.SPEND.name, EntryType.EXCEPTION.name, EntryType.FIXED.name)
+            com.simbio.don.notify.ClassifyAction.INCOME, com.simbio.don.notify.ClassifyAction.SALARY -> setOf(EntryType.INCOME.name)
+            else -> return@locked 0
+        }
+        val cat = r.category?.takeIf { c -> Category.entries.any { it.name == c } }
+        var n = 0
+        classifyMatches(r, days, today).entries.filter { it.type in types }.forEach { e ->
+            val next = e.copy(category = cat ?: e.category, label = r.label ?: e.label)
+            if (next != e) { dao.updateEntry(next); n++ }
+        }
+        n
     }
 
     // ── 내 통장끼리 이체 ───────────────────────────────────────
