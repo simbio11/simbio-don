@@ -162,8 +162,10 @@ class GrassWidget : DonWidget() {
         val (gw, gh) = imageSize(widthDp, heightDp)
         val density = context.resources.displayMetrics.density
         // 처음 설정 전이면 빈 칸 (글씨 없이)
-        val grass = if (home == null) Grasses.of(emptyList(), java.time.LocalDate.now(), WidgetArt.GRASS_WEEKS, 1, null)
-        else DonRepository.get(context).grass(home.today, WidgetArt.GRASS_WEEKS, Widgets.dailyPlan(home))
+        // 위젯이 가로로 넓으면 주를 더 보여 줘서 양옆 빈 공간 없이 채운다
+        val weeks = weeksFor(gw, gh)
+        val grass = if (home == null) Grasses.of(emptyList(), java.time.LocalDate.now(), weeks, 1, null)
+        else DonRepository.get(context).grass(home.today, weeks, Widgets.dailyPlan(home))
         v.setImageViewBitmap(R.id.widget_image, WidgetArt.grass(grass, gw, gh, density, st))
         return v
     }
@@ -171,6 +173,20 @@ class GrassWidget : DonWidget() {
     companion object {
         /** 바깥 여백 10dp씩 */
         fun imageSize(widthDp: Float, heightDp: Float) = (widthDp - 20f).coerceAtLeast(80f) to (heightDp - 20f).coerceAtLeast(50f)
+
+        /** 가장 많이 보여 줄 주 (1년) */
+        const val MAX_WEEKS = 53
+
+        /**
+         * 그림 칸 크기에서 세로 7줄 높이에 맞춘 칸으로 가로를 몇 주까지 채울 수 있는지.
+         * 칸 사이 틈은 [WidgetArt.grass]와 같게 칸 간격의 18%. 적어도 [WidgetArt.GRASS_WEEKS]주.
+         */
+        fun weeksFor(imageWidthDp: Float, imageHeightDp: Float): Int {
+            val pitch = imageHeightDp / 7f
+            if (pitch <= 0f) return WidgetArt.GRASS_WEEKS
+            val fit = ((imageWidthDp + pitch * 0.18f) / pitch).toInt()
+            return fit.coerceIn(WidgetArt.GRASS_WEEKS, MAX_WEEKS)
+        }
     }
 }
 
