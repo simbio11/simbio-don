@@ -267,7 +267,8 @@ class AppFlowTest {
         rule.onNodeWithText("자산").performClick()
         waitText("순자산")
         shot("19_assets")
-        rule.onNodeWithText("생활비 통장").performClick()
+        // 0.47: 카드 간격이 넓어져 은행 줄이 탭 막대 아래로 내려갔다 — 보이게 올린 뒤 누른다
+        rule.onNodeWithText("생활비 통장").performScrollTo().performClick()
         waitText("이체 적기")
         waitText("ATM 출금")
         shot("19b_account")
