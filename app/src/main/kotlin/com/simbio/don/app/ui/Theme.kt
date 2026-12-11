@@ -70,36 +70,37 @@ class DonPalette(
 ) {
     companion object {
         /**
-         * Midas 0.47 "맑음": 옅은 회색 바탕 위 흰 카드, 먹 글자, 강조는 에메랄드 하나 (돈이 자라는 색).
-         * 그라데이션·빛 없이 깔끔하게. 수입은 파랑, 지출은 빨강 (가계부 관례), 게임(모의 지갑·집)은 보라.
+         * Midas 0.48 (신화 시리즈 바탕 — Helios·Mneme와 같은 양피지·상아·먹, docs/icon-series.md): 강조는 아이콘의 옛 금.
+         * 수입은 청금석 파랑, 지출은 로마 빨강, 좋음은 월계수 초록, 게임(모의 지갑·집)은 보라. 0.47의 게이지·모션·빠른 기록은 그대로
          */
         val Light = DonPalette(
             dark = false,
-            bg = Color(0xFFF2F4F6), surface = Color(0xFFFFFFFF), surfaceAlt = Color(0xFFF0F2F5),
-            ink = Color(0xFF191F28), inkSoft = Color(0xFF4E5968), inkMuted = Color(0xFF636E7C), inkFaint = Color(0xFFB0B8C1),
-            line = Color(0xFFE5E8EB), onInk = Color(0xFFFFFFFF),
-            real = Color(0xFF087F57), realDeep = Color(0xFF06664A), realSurface = Color(0xFFEAF7F1),
-            game = Color(0xFF6E4CE0), gameDeep = Color(0xFF4E2FBF), gameSurface = Color(0xFFF1EDFD),
-            highlight = Color(0xFFF2A900),
-            income = Color(0xFF2B6BE6), expense = Color(0xFFD92D33), transfer = Color(0xFF8B95A1),
-            warn = Color(0xFFD92D33), warnSurface = Color(0xFFFDECEC), good = Color(0xFF087F57), goodSurface = Color(0xFFEAF7F1),
-            fire = Color(0xFFE8590C), fireSurface = Color(0xFFFFF0E6), track = Color(0xFFECEFF2),
-            realFill = Color(0xFF087F57), gameFill = Color(0xFF6345D6), goodFill = Color(0xFF087F57), warnFill = Color(0xFFD2282E),
+            bg = Color(0xFFF4F0E6), surface = Color(0xFFFFFDF8), surfaceAlt = Color(0xFFEFE9DC),
+            ink = Color(0xFF1E1B16), inkSoft = Color(0xFF4A4439), inkMuted = Color(0xFF6B6356), inkFaint = Color(0xFFB3AA99),
+            line = Color(0xFFE2DACA), onInk = Color(0xFFFFFDF8),
+            real = Color(0xFF8A6A1F), realDeep = Color(0xFF6B5016), realSurface = Color(0xFFF6EDD6),
+            game = Color(0xFF7A4A8C), gameDeep = Color(0xFF5B3069), gameSurface = Color(0xFFF5EEF6),
+            highlight = Color(0xFFC9A227),
+            income = Color(0xFF2F5D9E), expense = Color(0xFFB3362C), transfer = Color(0xFF8E877A),
+            warn = Color(0xFFB3362C), warnSurface = Color(0xFFFBEDEA), good = Color(0xFF3F6B2A), goodSurface = Color(0xFFEEF4E6),
+            fire = Color(0xFFC25A16), fireSurface = Color(0xFFFBEEE2), track = Color(0xFFEEE8DC),
+            realFill = Color(0xFF8A6A1F), gameFill = Color(0xFF6E3F80), goodFill = Color(0xFF3F6B2A), warnFill = Color(0xFFA8322A),
         )
 
-        /** 어두운 화면: 푸른 기 도는 먹색 바탕, 카드는 한 단계 밝게. 강조색은 글자용으로 밝게, 흰 글자 버튼은 진하게 */
+        /** 어두운 화면: 따뜻한 먹색 바탕, 카드는 한 단계 밝게, 글자는 상아색. 금은 글자용으로 밝게, 흰 글자 버튼은 진한 금 */
         val Dark = DonPalette(
             dark = true,
-            bg = Color(0xFF0E1013), surface = Color(0xFF17191E), surfaceAlt = Color(0xFF22252B),
-            ink = Color(0xFFECEEF1), inkSoft = Color(0xFFC2C7CF), inkMuted = Color(0xFF8D95A1), inkFaint = Color(0xFF4C535D),
-            line = Color(0xFF2A2E35), onInk = Color(0xFF121418),
-            real = Color(0xFF3DD29C), realDeep = Color(0xFF7FE6C1), realSurface = Color(0xFF0F2A21),
-            game = Color(0xFFA48BFF), gameDeep = Color(0xFFC9B9FF), gameSurface = Color(0xFF211B36),
-            highlight = Color(0xFFFFC53D),
-            income = Color(0xFF6FA2FF), expense = Color(0xFFFF6B6E), transfer = Color(0xFF8D95A1),
-            warn = Color(0xFFFF6B6E), warnSurface = Color(0xFF3A1A1C), good = Color(0xFF3DD29C), goodSurface = Color(0xFF0F2A21),
-            fire = Color(0xFFFF922B), fireSurface = Color(0xFF3A2612), track = Color(0xFF262A31),
-            realFill = Color(0xFF087F57), gameFill = Color(0xFF6345D6), goodFill = Color(0xFF087F57), warnFill = Color(0xFFD2282E),
+            bg = Color(0xFF11100D), surface = Color(0xFF1C1A16), surfaceAlt = Color(0xFF282520),
+            ink = Color(0xFFEFE9DC), inkSoft = Color(0xFFC8BFAD), inkMuted = Color(0xFF9A917F), inkFaint = Color(0xFF625B4F),
+            line = Color(0xFF36322B), onInk = Color(0xFF1E1B16),
+            real = Color(0xFFD8B45C), realDeep = Color(0xFFEBD08A), realSurface = Color(0xFF2C2414),
+            game = Color(0xFFB892C9), gameDeep = Color(0xFFD6BEE2), gameSurface = Color(0xFF261D2B),
+            highlight = Color(0xFFE3BE4F),
+            income = Color(0xFF7EA6E0), expense = Color(0xFFE8766B), transfer = Color(0xFF8E877A),
+            warn = Color(0xFFE8766B), warnSurface = Color(0xFF3A1F1B), good = Color(0xFF8DBA6A), goodSurface = Color(0xFF1D2A17),
+            fire = Color(0xFFE99155), fireSurface = Color(0xFF3A2717), track = Color(0xFF2A2722),
+            // 어두운 화면의 금·보라·초록·빨강은 글자용으로 밝아서, 흰 글자를 올리는 버튼은 진하게
+            realFill = Color(0xFF8A6A1F), gameFill = Color(0xFF6E3F80), goodFill = Color(0xFF3F6B2A), warnFill = Color(0xFFA8322A),
         )
     }
 }
@@ -108,8 +109,8 @@ class DonPalette(
 enum class ThemeMode(val label: String) { SYSTEM("폰 설정 따라"), LIGHT("밝게"), DARK("어둡게") }
 
 /**
- * 색. 옅은 회색 바탕 위에 흰 카드를 올리는 화면 (어둡게 모드에서는 먹색 바탕 위 짙은 카드).
- * 현실 돈(원)은 에메랄드, 게임(모의 지갑·집)은 보라 카드로 나눈다. 두 영역이 섞여 보이면 안 된다.
+ * 색. 양피지 바탕 위에 상아 카드를 올리는 화면 (어둡게 모드에서는 따뜻한 먹색 바탕 위 짙은 카드) — 신화 시리즈(Midas·Mneme·Helios) 공통 바탕.
+ * 현실 돈(원)은 옛 금(아이콘 색), 게임(모의 지갑·집)은 보라 카드로 나눈다. 두 영역이 섞여 보이면 안 된다.
  * 지금 색 벌은 [palette] — 앱이 켜질 때와 설정을 바꿀 때 바꾸고, 읽는 화면은 저절로 다시 그려진다.
  */
 object DonColors {
@@ -181,7 +182,7 @@ object DonColors {
     }
 
     /** 스낵바 (두 모드 모두 짙은 바탕) */
-    val Toast: Color get() = if (palette.dark) Color(0xFF2E3239) else Color(0xFF191F28)
+    val Toast: Color get() = if (palette.dark) Color(0xFF3A352D) else Color(0xFF1E1B16)
 }
 
 private fun Typography.tuned(): Typography {

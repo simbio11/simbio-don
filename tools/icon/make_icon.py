@@ -2,10 +2,10 @@
 """
 신화 시리즈 앱 아이콘 (미다스 · 므네메 · 헬리오스) — 세 앱이 같은 크기·같은 느낌이 되게 같은 순서·같은 숫자로 만든다.
 
-  python3 make_icon.py <받은 그림.png> <res 폴더> [--fit 62] [--dy 1] [--preview 미리보기.png]
+  python3 make_icon.py <받은 그림.png> <res 폴더> [--fit 58.9] [--dy 1] [--preview 미리보기.png]
 
 1. 받은 그림에서 바깥 틀(어두운 테두리)과 바깥 흰 바탕을 지운다 — 얼굴 안의 흰 칸은 그대로 (구석에서부터 채우기)
-2. 그림의 가장 긴 변을 108dp 판의 62dp로 맞추고 가운데 + 1dp 아래 (머리 위 24dp · 턱 75dp쯤이 되게)
+2. 그림의 가장 긴 변을 108dp 판의 --fit dp로 맞추고 가운데 + --dy dp 아래 — 시리즈는 얼굴 크기로 맞춘다 (docs/icon-series.md 2절)
 3. 적응형 아이콘: 바탕 흰색(#FFFFFF) / 앞 그림 / 테마 아이콘용 단색(선의 진하기 → 불투명도)
    mipmap-{mdpi..xxxhdpi}/ic_launcher_foreground.png · ic_launcher_monochrome.png
 4. 원·둥근네모 가면 미리보기와 dp 눈금 그림
@@ -123,7 +123,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("src")
     ap.add_argument("res", help="app/src/main/res")
-    ap.add_argument("--fit", type=float, default=62.0, help="그림의 가장 긴 변 (dp, 108dp 판 기준) — 시리즈 기준 62")
+    ap.add_argument("--fit", type=float, default=58.9, help="그림의 가장 긴 변 (dp, 108dp 판 기준) — Midas 58.9 (0.48)")
     ap.add_argument("--dy", type=float, default=1.0, help="아래로 옮길 dp — 시리즈 기준 1")
     ap.add_argument("--preview")
     a = ap.parse_args()

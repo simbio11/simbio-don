@@ -650,7 +650,7 @@ class MainActivity : ComponentActivity() {
                         shape = RoundedCornerShape(14.dp),
                         containerColor = DonColors.Toast,
                         contentColor = Color.White,
-                        actionColor = Color(0xFF6EE7B7),
+                        actionColor = Color(0xFFE8CC85),  // 짙은 스낵바 위 밝은 금
                     )
                 }
             },
