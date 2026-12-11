@@ -115,8 +115,8 @@ class NotificationReaderTest {
         assertEquals("코레일유통", a.merchant)
         val b = read(wallet, "36,696원 결제 완료", "하나은행 · 주식회사 우아한형제들\n보너스 포인트 적립 가능")
         assertEquals(ReadKind.PAY_PAYMENT, b.kind)
-        assertEquals("배달의민족", b.merchant)
-        assertEquals(listOf("하나은행"), b.paidWith)
+        assertEquals("배달의민족", b.merchant, b.explain())
+        assertEquals(listOf("하나은행"), b.paidWith, b.explain() + " / counter=" + b.counterBank)
         assertEquals(false, b.income)
     }
 

@@ -140,7 +140,9 @@ object NotificationReader {
         val gateway = Merchants.findGateway(body)?.takeIf { parsed.nameUnknown || Merchants.isGateway(parsed.label) }
         val person = !parsed.nameUnknown && SelfTransfer.looksPerson(parsed)
         val financial = SelfTransfer.toFinancial(parsed)
-        val counterBank = (Banks.counter(raw) ?: financial)?.name?.takeIf { it != source }
+        // 카드·페이 앱 결제 알림에 보인 은행은 받는 쪽이 아니라 결제 수단 ("하나은행 · 우아한형제들")
+        val payApp = inst?.kind == InstitutionKind.PAY || inst?.kind == InstitutionKind.CARD
+        val counterBank = (Banks.counter(raw) ?: financial)?.name?.takeIf { it != source && !(payApp && !person && financial == null && !income) }
         val paidWith = Institutions.mentioned(raw).map { it.name }
             .filter { it != source && it != counterBank && it != inst?.name && (gateway == null || it !in gateway) }
             .filter { n2 -> Institutions.named(n2)?.kind != InstitutionKind.INVEST || financial?.name == n2 }
