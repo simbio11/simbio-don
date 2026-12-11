@@ -125,11 +125,12 @@ fun <T : Any> ScreenHost(stack: ScreenStack<T>, base: @Composable () -> Unit, sc
                 LaunchedEffect(isLeaving) {
                     if (isLeaving) {
                         settled.remove(e.id)
-                        slide.animateTo(1f, tween(240, easing = FastOutSlowInEasing))
+                        slide.animateTo(1f, tween(260, easing = com.simbio.don.app.ui.kit.Motion.EaseIn))
                         stack.leaving.remove(e)
                         slides.remove(e.id)
                     } else {
-                        slide.animateTo(0f, tween(300, easing = FastOutSlowInEasing))
+                        // 빠르게 들어와 부드럽게 멈춘다
+                        slide.animateTo(0f, tween(380, easing = com.simbio.don.app.ui.kit.Motion.EaseOut))
                         settled[e.id] = true
                     }
                 }
@@ -167,11 +168,11 @@ private fun Modifier.underneath(cover: () -> Float): Modifier = this
 /** 화면 안 단계 바꾸기: 앞으로 가면 오른쪽에서, 뒤로 가면 왼쪽에서 */
 fun <S> AnimatedContentTransitionScope<S>.stepTransition(forward: Boolean): ContentTransform =
     if (forward) {
-        (slideInHorizontally(tween(260)) { it / 4 } + fadeIn(tween(220))) togetherWith
-            (slideOutHorizontally(tween(220)) { -it / 6 } + fadeOut(tween(160)))
+        (slideInHorizontally(tween(320, easing = com.simbio.don.app.ui.kit.Motion.EaseOut)) { it / 4 } + fadeIn(tween(240))) togetherWith
+            (slideOutHorizontally(tween(220, easing = com.simbio.don.app.ui.kit.Motion.EaseIn)) { -it / 6 } + fadeOut(tween(160)))
     } else {
-        (slideInHorizontally(tween(260)) { -it / 4 } + fadeIn(tween(220))) togetherWith
-            (slideOutHorizontally(tween(220)) { it / 6 } + fadeOut(tween(160)))
+        (slideInHorizontally(tween(320, easing = com.simbio.don.app.ui.kit.Motion.EaseOut)) { -it / 4 } + fadeIn(tween(240))) togetherWith
+            (slideOutHorizontally(tween(220, easing = com.simbio.don.app.ui.kit.Motion.EaseIn)) { it / 6 } + fadeOut(tween(160)))
     }
 
 /** 탭 바꾸기: 고른 탭 쪽으로 밀리며 바뀜 (오른쪽 탭이면 오른쪽에서 들어온다) */
@@ -182,8 +183,8 @@ fun <S> TabSwitch(target: S, order: (S) -> Int, modifier: Modifier = Modifier, c
         modifier,
         transitionSpec = {
             val forward = order(targetState) > order(initialState)
-            (slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { if (forward) it / 3 else -it / 3 } + fadeIn(tween(220))) togetherWith
-                (slideOutHorizontally(tween(240, easing = FastOutSlowInEasing)) { if (forward) -it / 4 else it / 4 } + fadeOut(tween(160)))
+            (slideInHorizontally(tween(340, easing = com.simbio.don.app.ui.kit.Motion.EaseOut)) { if (forward) it / 5 else -it / 5 } + fadeIn(tween(260, delayMillis = 40))) togetherWith
+                (slideOutHorizontally(tween(220, easing = com.simbio.don.app.ui.kit.Motion.EaseIn)) { if (forward) -it / 8 else it / 8 } + fadeOut(tween(140)))
         },
         label = "tab",
     ) { content(it) }
@@ -195,7 +196,10 @@ fun <S> FadeThrough(target: S, modifier: Modifier = Modifier, content: @Composab
     AnimatedContent(
         target,
         modifier,
-        transitionSpec = { fadeIn(tween(220, delayMillis = 60)) togetherWith fadeOut(tween(100)) },
+        transitionSpec = {
+            (fadeIn(tween(240, delayMillis = 60)) + androidx.compose.animation.scaleIn(tween(300, delayMillis = 60, easing = com.simbio.don.app.ui.kit.Motion.EaseOut), initialScale = 0.97f)) togetherWith
+                fadeOut(tween(100))
+        },
         label = "fade",
     ) { content(it) }
 }

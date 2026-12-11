@@ -1,5 +1,6 @@
 package com.simbio.don.app.ui
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -130,12 +131,24 @@ fun HomeScreen(
     var dismissed by remember { mutableStateOf(0) }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                AppName(24.sp)
-                Text(shortDate(home.today), fontSize = 13.sp, color = DonColors.InkMuted)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AppName(15.sp)
+                    Spacer(Modifier.width(8.dp))
+                    Text(shortDate(home.today), fontSize = 13.sp, color = DonColors.InkMuted)
+                }
+                Spacer(Modifier.height(4.dp))
+                // 시간과 오늘 형편에 맞춘 인사
+                Text(
+                    remember(home.day, home.today) { HomeHero.greeting(java.time.LocalTime.now().hour, home.day) },
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = DonColors.Ink,
+                    modifier = Modifier.riseIn("home.greeting"),
+                )
             }
             Box(Modifier.size(40.dp).clip(CircleShape).background(DonColors.GameSurface), contentAlignment = Alignment.Center) {
                 CharacterSprite(home.mood, 30.dp)
@@ -210,7 +223,7 @@ fun HomeScreen(
                 // 늘 보이는 카드는 처음 열 때 차례로 떠오른다 (앱을 켠 동안 한 번)
                 HomeCard.WEEK -> Box(Modifier.riseIn("home.WEEK", i)) { TodayWeekCard(home, onBalanceFix, livingGap, onAlignLiving) }
                 HomeCard.FORECAST -> home.insights.forecast?.let { ForecastCard(it, home.cycle.end) }
-                HomeCard.CALENDAR -> HomeCalendarCard(home, onCalendarDay, calendar.events)
+                HomeCard.CALENDAR -> Box(Modifier.riseIn("home.CALENDAR", i)) { HomeCalendarCard(home, onCalendarDay, calendar.events) }
                 HomeCard.UPCOMING -> UpcomingCard(
                     home.insights.upcoming, home.today, onPlans,
                     events = remember(calendar.events, home.plans, home.today) {
@@ -224,7 +237,7 @@ fun HomeScreen(
                 HomeCard.CANBUY -> Box(Modifier.riseIn("home.CANBUY", i)) { CanBuyHomeCard(onCanBuy, wishes, home.today, onWishes) }
                 HomeCard.AI -> if (aiOn) AiHomeCard(onAi, onChat)
                 HomeCard.TILES -> {
-                Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.height(IntrinsicSize.Min).riseIn("home.TILES", i), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     StatTile("이번 달 지출", won(home.monthLiving), "고정 지출은 기록만 (${won((home.monthSpent - home.monthLiving).coerceAtLeast(0))})", Modifier.weight(1f))
                     StatTile("이번 달 수입", won(home.monthIncome), null, Modifier.weight(1f))
                     StatTile("이번 달 아낀 돈", won(home.savedSoFar), "끝난 주들 합계", Modifier.weight(1f))
@@ -246,7 +259,7 @@ fun HomeScreen(
                         }
                     }
                 }
-                SavingsCard(home, onGoals, onWealth)
+                Box(Modifier.riseIn("home.SAVED", i)) { SavingsCard(home, onGoals, onWealth) }
                 }
                 HomeCard.ROOM -> Box(Modifier.riseIn("home.ROOM", i)) { HomeGameCard(home, onHouse, onShop, weather) }
                 HomeCard.INSIGHTS -> InsightCard(home.insights.insights)
@@ -365,23 +378,18 @@ fun ListDivider() = Divider(Modifier.padding(vertical = 2.dp))
 fun TodayWeekCard(home: HomeState, onBalanceFix: () -> Unit = {}, gap: com.simbio.don.app.data.LivingGap? = null, onAlign: (() -> Unit)? = null) {
     val week = home.currentWeek
     val day = home.day
-    Column(Modifier.fillMaxWidth().card().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("실제 내 돈 · 오늘과 이번 주", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = DonColors.Ink)
+    Column(
+        Modifier.fillMaxWidth().card().animateContentSize().padding(horizontal = 18.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("실제 내 돈 · 오늘과 이번 주", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = DonColors.InkSoft)
         if (week == null) {
             Text("이번 주기 밖의 날짜예요. 월급을 확인해 주세요.", fontSize = 13.sp, color = DonColors.InkSoft)
             return@Column
         }
         // 오늘: 오늘 몫(아침 기준) − 그날 쓴 돈(식비·카페 같은 분류). 큰 지출·계획은 이번 주 남은 날에 나뉜다
-        BudgetRow(
-            label = if (day.over) "오늘 몫을 넘었어요" else "오늘 남은 돈",
-            value = if (day.over) "+" + won(-day.left) else won(day.left),
-            over = day.over,
-            spent = day.spentDaily,
-            budget = day.allowance,
-            left = "쓴 돈 ${won(day.spentToday)}",
-            right = "오늘 몫 ${won(day.allowance)}",
-            big = true,
-        )
+        // 고리 게이지(남은 %) + 큰 금액
+        TodayHero(day)
         // 예외 지출은 주 예산 밖 (이번 달 생활비에서만) — 달력에는 들어가니 여기서도 알려 준다
         val exceptionToday = home.entries.filter { it.epochDay == home.today.toEpochDay() && it.type == com.simbio.don.budget.EntryType.EXCEPTION.name }.sumOf { it.share ?: it.amount }
         val notes = listOfNotNull(
@@ -401,6 +409,7 @@ fun TodayWeekCard(home: HomeState, onBalanceFix: () -> Unit = {}, gap: com.simbi
             budget = week.budget,
             left = "쓴 돈 ${won(week.spent)}" + if (week.carryIn != 0L) " · 지난주 ${won(week.carryIn)} 포함" else "",
             right = "기본 예산 ${won(week.budget)}",
+            rollInKey = "home.week",
         )
         if (week.overspent > 0) WarnLine("기본 예산보다 ${won(week.overspent)} 더 썼어요", fontSize = 11)
         Divider()
@@ -415,6 +424,7 @@ fun TodayWeekCard(home: HomeState, onBalanceFix: () -> Unit = {}, gap: com.simbi
             budget = home.plan.disposable,
             left = "쓴 돈 ${won(home.monthLiving)} / ${won(home.plan.disposable)}",
             right = "${shortDate(home.cycle.end)}까지 ${daysLeft}일",
+            rollInKey = "home.month",
         )
         if (monthLeft < 0) WarnLine("이번 달 생활비를 ${won(-monthLeft)} 넘었어요", fontSize = 11)
         // 생활비가 계획에서 바뀌었으면 왜인지 (쓴 돈이 아니라 예산이 바뀐 것 — 남은 날에 다시 나눴다)
@@ -433,12 +443,16 @@ fun TodayWeekCard(home: HomeState, onBalanceFix: () -> Unit = {}, gap: com.simbi
 
 /** 남은 돈 한 줄 묶음: 이름 · 큰 금액 / 얇은 막대 / 쓴 돈 · 기준 */
 @Composable
-private fun BudgetRow(label: String, value: String, over: Boolean, spent: Long, budget: Long, left: String, right: String, big: Boolean = false) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+private fun BudgetRow(
+    label: String, value: String, over: Boolean, spent: Long, budget: Long, left: String, right: String, big: Boolean = false, rollInKey: String? = null,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
             Text(label, fontSize = 12.sp, color = if (over && big) DonColors.Warn else DonColors.InkMuted, modifier = Modifier.weight(1f), maxLines = 1)
-            // 금액이 바뀌면 자리마다 굴러가며 바뀐다
-            com.simbio.don.app.ui.kit.RollingText(value, if (big) 24.sp else 18.sp, if (over) DonColors.Warn else DonColors.Ink)
+            // 금액이 바뀌면 자리마다 굴러가며 바뀐다 (처음엔 0에서 굴러 올라온다)
+            com.simbio.don.app.ui.kit.RollingText(
+                value, if (big) 26.sp else 19.sp, if (over) DonColors.Warn else DonColors.Ink, FontWeight.ExtraBold, rollInKey = rollInKey,
+            )
         }
         com.simbio.don.app.ui.Meter(spent, budget, Modifier.height(6.dp))
         Row(Modifier.fillMaxWidth()) {
