@@ -310,4 +310,13 @@ class MigrationTest {
         val db = helper.runMigrationsAndValidate("m26.db", 27, true, DonDatabase.MIGRATION_26_27)
         db.query("SELECT words FROM account").use { c -> c.moveToNext(); assertEquals("", c.getString(0)) }
     }
+
+    @Test
+    fun v27에서_v28로_내_분류_규칙_칸이_생긴다() {
+        helper.createDatabase("m27.db", 27).use { db ->
+            db.execSQL("INSERT INTO settings (id, payDay, settlementDay, savings, subSeeded, milesSeeded) VALUES (0, 25, 1, 0, 1, 1)")
+        }
+        val db = helper.runMigrationsAndValidate("m27.db", 28, true, DonDatabase.MIGRATION_27_28)
+        db.query("SELECT classifyRules FROM settings").use { c -> c.moveToNext(); assertEquals("", c.getString(0)) }
+    }
 }

@@ -73,6 +73,25 @@ class LedgerHarness(
         fun pick(d: String, vararg v: String) = mapOf("type" to "string", "enum" to v.toList(), "description" to d)
         val TYPES = EntryType.entries.map { it.name }
         const val BUCKET = "어느 예산에서: today 오늘 몫, week 이번 주에 나눠서, month 한 달 예산에서, auto 앱이 판단"
+
+        /** 분류 규칙 칸 (미리 보기·제안이 같이 쓴다) */
+        val RULE_FIELDS: Map<String, Map<String, Any>> = mapOf(
+            "words" to strs("알림에서 찾을 글자들 (하나라도 있으면 맞음, 띄어쓰기 무시)"),
+            "all_words" to bool("글자가 모두 있어야 맞음 (기본 false)"),
+            "not_words" to strs("이 글자가 하나라도 있으면 안 맞음"),
+            "app" to str("이 앱 알림만 (앱 이름 일부). 없으면 모든 앱"),
+            "flow" to pick("방향", "ANY", "OUT", "IN"),
+            "min_amount" to int("이 금액 이상만"),
+            "max_amount" to int("이 금액 이하만"),
+            "kind" to pick(
+                "할 일: IGNORE 무시(적지 않기), SPEND 지출, FIXED 고정 지출, INCOME 수입, SALARY 월급, TRANSFER 내 통장끼리, SAVINGS 저축으로, CARD_BILL 카드값, CASH 현금 뽑기, CHARGE 페이 충전, REFUND 환불",
+                *com.simbio.don.notify.ClassifyAction.entries.map { it.name }.toTypedArray(),
+            ),
+            "category" to str("분류 id (지출·수입일 때)"),
+            "from_account" to str("나간 통장·카드 이름"),
+            "to_account" to str("들어간 통장 이름"),
+            "label" to str("기록 이름을 이걸로 (예: 편의점)"),
+        )
     }
 
     val tools: List<ToolSpec> = listOf(
@@ -130,6 +149,34 @@ class LedgerHarness(
             "알림 글자 규칙을 만들기 전에: 최근 60일 기록 중 알림 글에 이 글자가 든 것(앱을 주면 그 앱만)을 폰 안에서 찾아 id·날짜·이름·금액·지금 통장을 돌려준다. 원문은 안 준다.",
             mapOf("word" to str("알림에서 찾을 글자 (예: 하나은행)"), "app" to str("알림 앱 이름 일부 (예: 토스). 없으면 모든 앱")),
             listOf("word"),
+        ),
+        ToolSpec(
+            "classify_rules",
+            "내 분류 규칙 목록 (위에서부터 먼저 본다): id, 순서, 찾을 글자·뺄 글자, 앱, 방향, 금액 범위, 할 일(무시·지출·수입·이체…), 분류, 통장, 맞은 횟수, 켜짐. 알림이 오면 이 규칙이 가장 먼저라서 맞으면 묻지 않고 그대로 적는다.",
+        ),
+        ToolSpec(
+            "read_notification",
+            "사용자가 보여 준(붙여 넣은) 알림 글을 앱이 어떻게 읽는지 시험: 어떤 알림인지(카드 결제·체크 결제·송금·내 통장끼리·월급·캐시백·카드값·광고…), 나간 돈/들어온 돈, 금액, 거래 뒤 잔액, 알림 보낸 은행·카드, 어디서 어디로, 쓴 곳, 판단 근거, 맞는 내 분류 규칙. 저장하지 않는다.",
+            mapOf(
+                "title" to str("알림 제목 (없으면 비움)"),
+                "text" to str("알림 본문"),
+                "app" to str("알림 앱 이름 일부 (예: 하나원큐, 토스, 삼성 월렛). 없으면 은행 이름으로 짐작"),
+            ),
+            listOf("text"),
+        ),
+        ToolSpec(
+            "classify_rule_preview",
+            "분류 규칙을 만들기·고치기 전에: 최근 기록과 답 안 한 질문 중 이 조건에 맞는 것을 폰 안에서 알림 글로 찾아 건수와 목록(id·날짜·이름·금액·종류·분류)을 돌려준다. id를 주면 그 규칙 그대로.",
+            RULE_FIELDS + mapOf("id" to int("이미 있는 규칙 id"), "days" to int("며칠 전까지 (기본 60)")),
+        ),
+        ToolSpec(
+            "budget_status",
+            "분류별 한 달 예산과 이번 달(월급날 기준) 쓴 돈·남은 돈·넘은 돈. 예산이 없는 분류도 쓴 돈은 보여 준다.",
+        ),
+        ToolSpec(
+            "find_duplicates",
+            "같은 돈이 두 번 적혔을 수 있는 기록 쌍: 같은 금액·같은 날, 시각이 가깝거나 이름이 같은 지출·수입. 지우기 제안 전에 본다.",
+            mapOf("from" to STR, "to" to STR),
         ),
 
         // ── 기록 제안 ──
@@ -204,15 +251,48 @@ class LedgerHarness(
         ),
         ToolSpec(
             "propose_forget_rule",
-            "배운 규칙 지우기를 제안한다. kind: category(가게→분류, key) · account_word(글자→통장, key=글자, account, app) · notification(기억한 알림 답, id) · move(내 통장끼리 이체, id).",
+            "배운 규칙 지우기를 제안한다. kind: category(가게→분류, key) · account_word(글자→통장, key=글자, account, app) · notification(기억한 알림 답, id) · move(내 통장끼리 이체, id) · classify(내 분류 규칙, id).",
             mapOf(
-                "kind" to pick("규칙 종류", "category", "account_word", "notification", "move"),
+                "kind" to pick("규칙 종류", "category", "account_word", "notification", "move", "classify"),
                 "id" to INT,
                 "key" to STR,
                 "account" to STR,
                 "app" to STR,
             ),
             listOf("kind"),
+        ),
+        ToolSpec(
+            "propose_classify_rule",
+            "내 분류 규칙 더하기·고치기를 제안한다. 알림 글(제목·본문·가게 이름)에 글자가 보이면 묻지 않고 kind대로 적는다. " +
+                "예: '광고·적립 안내 같은 글자면 무시' → kind=IGNORE, '편의점·GS25·CU면 생활 지출' → kind=SPEND, category=LIVING, '토뱅 심비오면 내 통장끼리' → kind=TRANSFER, to_account=토스뱅크 통장, " +
+                "'관리비면 고정 지출' → kind=FIXED. 먼저 classify_rule_preview로 몇 건이 맞는지 보면 좋다. 고치기는 id와 바꿀 칸만.",
+            RULE_FIELDS + mapOf(
+                "action" to pick("할 일", "add", "edit"),
+                "id" to int("고칠 규칙 id (classify_rules)"),
+                "enabled" to bool("켜기·끄기"),
+                "top" to bool("맨 위로 (다른 규칙보다 먼저). 기본: 새 규칙은 맨 아래"),
+                "apply_pending" to bool("답 안 한 질문 중 맞는 것도 이 규칙대로 답하기 (기본 true)"),
+                "fix_days" to int("지출·수입 규칙이면 며칠 전 기록까지 분류·이름을 같이 고칠지 (기본 0)"),
+            ),
+            listOf("action"),
+        ),
+        ToolSpec(
+            "propose_bulk_edit",
+            "기록 여러 건을 한 번에 고치기를 제안한다 (최대 100건): 분류·종류·통장·이름. ids는 search_entries 결과의 id들.",
+            mapOf(
+                "ids" to mapOf("type" to "array", "items" to INT, "description" to "고칠 기록 id들"),
+                "category" to STR,
+                "type" to pick("종류", "SPEND", "INCOME", "TRANSFER", "REFUND", "EXCEPTION"),
+                "account" to str("통장·카드 이름"),
+                "label" to str("새 이름"),
+            ),
+            listOf("ids"),
+        ),
+        ToolSpec(
+            "propose_bulk_delete",
+            "기록 여러 건 지우기를 제안한다 (최대 50건, 중복 정리 등). 왜 지우는지 reason에.",
+            mapOf("ids" to mapOf("type" to "array", "items" to INT, "description" to "지울 기록 id들"), "reason" to STR),
+            listOf("ids"),
         ),
 
         // ── 앱 설정·예산 ──
@@ -288,6 +368,8 @@ class LedgerHarness(
         너는 가계부 앱 "Midas" 안의 비서야. 사용자와 한국어 '~해요'체로 대화해. 오늘은 $today (${today.dayOfWeek.korean()}).
         - 앱의 거의 모든 것을 도구로 볼 수 있어: 기록, 자산, 예산, 고정 지출, 계획, 목표, 배운 규칙, 설정, 비서 질문. 숫자는 도구 결과만 쓰고 지어내지 마.
         - 바꾸는 것도 대부분 할 수 있어: 기록 적기·고치기·지우기, 질문에 답하기, 규칙 배우기(알림 글자→통장, 가게→분류), 규칙 지우기, 설정·예산·고정 지출·자산·계획·목표·사고 싶은 것. 모두 propose_ 도구로 제안만 하고, 사용자가 [적용]을 눌러야 반영돼.
+        - 알림 분류는 "내 분류 규칙"으로 정할 수 있어 (가장 먼저 보는 규칙): "이 글자 들어가면 다 무시해" → propose_classify_rule(kind=IGNORE), "편의점은 생활비 지출로 알아서" → kind=SPEND, category=LIVING. 만들기 전에 classify_rule_preview로 맞는 기록 수를 보여 줘.
+        - 사용자가 알림 글을 붙여 넣거나 "이 알림 어떻게 읽어?"라고 하면 read_notification으로 시험해 보고, 틀리게 읽으면 맞는 규칙을 제안해.
         - "못 한다"고 하기 전에 도구 목록을 꼭 봐. 사용자가 "앞으로 ~면 ~로 해", "이걸 학습해" 같은 말을 하면 맞는 규칙 도구를 써.
           예: "토스 알림이라도 하나은행이라고 적혀 있으면 하나은행 생활비" → word_rule_preview(word=하나은행, app=토스)로 맞는 기록을 보고 → propose_account_rule(word=하나은행, app=토스, account=하나은행 생활비).
         - 기록의 알림 원문은 볼 수 없어. 알림에 어느 은행·카드가 보였는지는 entry_detail의 mentions로 봐.
@@ -315,6 +397,14 @@ class LedgerHarness(
             "rules" -> rules()
             "checkup" -> checkup()
             "word_rule_preview" -> wordPreview(a)
+            "classify_rules" -> classifyRules()
+            "read_notification" -> readNotification(a)
+            "classify_rule_preview" -> classifyPreview(a)
+            "budget_status" -> budgetStatus()
+            "find_duplicates" -> findDuplicates(a)
+            "propose_classify_rule" -> proposeClassifyRule(a)
+            "propose_bulk_edit" -> proposeBulkEdit(a)
+            "propose_bulk_delete" -> proposeBulkDelete(a)
             "propose_add" -> proposeAdd(a)
             "propose_edit" -> proposeEdit(a)
             "propose_delete" -> proposeDelete(a)
@@ -732,6 +822,265 @@ class LedgerHarness(
             .put("items", JSONArray().apply { list.sortedByDescending { it.epochDay }.take(30).forEach { put(entryJson(it, names, apps)) } })
     }
 
+    // ── 내 분류 규칙·알림 읽기 (0.46) ──
+
+    private fun describe(r: com.simbio.don.notify.ClassifyRule, names: Map<Long, String>, apps: Map<String, String>): String =
+        r.describe({ appName(it, apps) ?: it }, { names[it] }).let { d -> r.category?.let { c -> d.replace(" · $c", " · ${Category.of(c).label}") } ?: d }
+
+    private fun ruleJson(r: com.simbio.don.notify.ClassifyRule, order: Int, names: Map<Long, String>, apps: Map<String, String>) = JSONObject()
+        .put("id", r.id).put("order", order).put("enabled", r.enabled)
+        .put("words", JSONArray(r.words)).put("all_words", r.allWords)
+        .apply {
+            if (r.notWords.isNotEmpty()) put("not_words", JSONArray(r.notWords))
+            r.app?.let { put("app", appName(it, apps)) }
+            if (r.flow != com.simbio.don.notify.MoneyFlow.ANY) put("flow", r.flow.name)
+            r.minAmount?.let { put("min_amount", it) }
+            r.maxAmount?.let { put("max_amount", it) }
+            put("kind", r.action.name)
+            r.category?.let { put("category", it) }
+            r.fromAccount?.let(names::get)?.let { put("from_account", it) }
+            r.toAccount?.let(names::get)?.let { put("to_account", it) }
+            r.label?.let { put("label", it) }
+        }
+        .put("times", r.hits)
+        .put("reads", describe(r, names, apps))
+
+    private suspend fun classifyRules(): JSONObject {
+        val names = names()
+        val apps = apps()
+        val rules = repo.classifyRulesNow()
+        return JSONObject().put("count", rules.size)
+            .put("rules", JSONArray().apply { rules.forEachIndexed { i, r -> put(ruleJson(r, i + 1, names, apps)) } })
+    }
+
+    /** 인자 → 규칙 ([base]가 있으면 준 칸만 바꾼다) */
+    private suspend fun ruleArgs(a: JSONObject, base: com.simbio.don.notify.ClassifyRule?): com.simbio.don.notify.ClassifyRule {
+        val words = a.strs("words") ?: base?.words ?: throw IllegalArgumentException("words(찾을 글자)가 필요해요")
+        val kind = a.str("kind")?.let { k -> com.simbio.don.notify.ClassifyAction.entries.firstOrNull { it.name.equals(k, true) } ?: throw IllegalArgumentException("없는 kind: $k") }
+            ?: base?.action ?: throw IllegalArgumentException("kind(할 일)가 필요해요")
+        val flow = a.str("flow")?.let { f -> com.simbio.don.notify.MoneyFlow.entries.firstOrNull { it.name.equals(f, true) } ?: throw IllegalArgumentException("flow는 ANY·OUT·IN") }
+            ?: base?.flow ?: com.simbio.don.notify.MoneyFlow.ANY
+        val cat = category(a.str("category"))
+        if (cat != null && kind in setOf(com.simbio.don.notify.ClassifyAction.SPEND, com.simbio.don.notify.ClassifyAction.FIXED) && cat.income) throw IllegalArgumentException("지출 규칙에는 지출 분류를")
+        if (cat != null && kind in setOf(com.simbio.don.notify.ClassifyAction.INCOME, com.simbio.don.notify.ClassifyAction.SALARY) && !cat.income) throw IllegalArgumentException("수입 규칙에는 수입 분류를")
+        val r = com.simbio.don.notify.ClassifyRule(
+            id = base?.id ?: 0,
+            words = words,
+            action = kind,
+            notWords = a.strs("not_words") ?: base?.notWords.orEmpty(),
+            allWords = a.bool("all_words") ?: base?.allWords ?: false,
+            app = if (a.has("app")) packageOf(a.str("app")) else base?.app,
+            flow = flow,
+            minAmount = if (a.has("min_amount")) a.long("min_amount") else base?.minAmount,
+            maxAmount = if (a.has("max_amount")) a.long("max_amount") else base?.maxAmount,
+            category = cat?.name ?: base?.category?.takeIf { a.str("kind") == null || base.action == kind },
+            fromAccount = if (a.has("from_account")) accountByName(a.str("from_account"), required = a.str("from_account") != null) else base?.fromAccount,
+            toAccount = if (a.has("to_account")) accountByName(a.str("to_account"), required = a.str("to_account") != null) else base?.toAccount,
+            label = if (a.has("label")) a.str("label") else base?.label,
+            enabled = a.bool("enabled") ?: base?.enabled ?: true,
+            hits = base?.hits ?: 0,
+            note = base?.note.orEmpty(),
+        )
+        if (com.simbio.don.notify.ClassifyRules.cleanWords(r.words).none { com.simbio.don.notify.ClassifyRules.squeeze(it).length >= 2 }) throw IllegalArgumentException("찾을 글자는 두 글자 이상")
+        return r
+    }
+
+    private suspend fun readNotification(a: JSONObject): JSONObject {
+        val text = a.str("text") ?: throw IllegalArgumentException("text(알림 본문)가 필요해요")
+        val title = a.str("title").orEmpty()
+        val rules = repo.appRules.first()
+        val want = a.str("app")
+        val app = want?.let { w -> rules.firstOrNull { it.displayName.contains(w, true) || w.contains(it.displayName, true) } }
+        // 앱을 못 정하면 알림 글에 보인 은행·카드 앱으로 읽는다
+        val inst = if (app == null) (want?.let { w -> Institutions.all.firstOrNull { it.name.contains(w) || w.contains(it.name) || it.labelWords.any { l -> l.length >= 2 && (l in w || w in l) } } }
+            ?: Institutions.mentioned("$title $text").firstOrNull()) else null
+        val pkg = app?.packageName ?: inst?.packages?.firstOrNull() ?: "unknown.app"
+        val n = com.simbio.don.notify.RawNotification(pkg, title, text, now())
+        val owner = repo.settings.first()?.ownerName
+        val r = com.simbio.don.notify.NotificationReader.read(n, app = app?.toRule(), appName = app?.displayName ?: inst?.name ?: want, ownerName = owner)
+        val names = names()
+        val apps = apps()
+        val hit = if (r.isMoney && r.amount != null) {
+            val all = repo.classifyRulesNow()
+            com.simbio.don.notify.ClassifyRules.first(all, com.simbio.don.notify.ClassifyRule.Input(pkg, "$title\n$text\n${r.label}", r.amount!!, r.income == true))
+        } else null
+        val outcome = when {
+            !r.isMoney -> "적지 않아요 (${r.kind.label})"
+            hit != null -> "내 분류 규칙 #${hit.id}에 맞아요 → ${hit.action.label}" + (hit.category?.let { " · ${Category.of(it).label}" } ?: "")
+            r.kind in setOf(com.simbio.don.notify.ReadKind.CARD_PAYMENT, com.simbio.don.notify.ReadKind.CHECK_PAYMENT, com.simbio.don.notify.ReadKind.PAY_PAYMENT, com.simbio.don.notify.ReadKind.PAYMENT) ->
+                "지출로 바로 적어요" + (r.merchant?.let { " · 분류 ${com.simbio.don.budget.CategoryGuesser.guess(it).label}" } ?: " (가게 이름은 다른 앱 알림이 오면 채워요)")
+            r.kind == com.simbio.don.notify.ReadKind.SELF_TRANSFER_IN || r.kind == com.simbio.don.notify.ReadKind.SELF_TRANSFER_OUT -> "내 통장끼리 이체로 적어요 (지출·수입 아님)"
+            r.kind == com.simbio.don.notify.ReadKind.CASHBACK_INTEREST -> "수입(이자·캐시백)으로 바로 적어요"
+            else -> "앱이 짐작해서 적거나, '물어보고 적기'가 켜져 있으면 먼저 물어봐요"
+        }
+        return JSONObject()
+            .put("kind", r.kind.name).put("kind_label", r.kind.label)
+            .put("is_money", r.isMoney)
+            .apply {
+                r.income?.let { put("direction", if (it) "들어옴" else "나감") }
+                r.amount?.let { put("amount", it) }
+                r.balanceAfter?.let { put("balance_after", it) }
+                r.source?.let { put("source", it) }
+                r.merchant?.let { put("merchant", it) }
+                r.counterparty?.let { put("counterparty", it) }
+                r.counterBank?.let { put("counter_bank", it) }
+                r.gateway?.let { put("gateway", it) }
+                if (r.paidWith.isNotEmpty()) put("paid_with", JSONArray(r.paidWith))
+                r.creditCard?.let { put("credit_card", it) }
+                r.installmentMonths?.let { put("installment_months", it) }
+                r.foreign?.let { put("foreign", it) }
+                r.from?.let { put("from", it) }
+                r.to?.let { put("to", it) }
+                if (r.tail != null) put("has_card_or_account_tail", true)
+                hit?.let { put("matched_rule", ruleJson(it, repo.classifyRulesNow().indexOfFirst { x -> x.id == it.id } + 1, names, apps)) }
+            }
+            .put("label", r.label)
+            .put("reasons", JSONArray(r.reasons))
+            .put("app_will", outcome)
+            .put("owner_name_known", owner != null)
+    }
+
+    private suspend fun classifyPreview(a: JSONObject): JSONObject {
+        val base = a.long("id")?.let { id -> repo.classifyRulesNow().firstOrNull { it.id == id } ?: throw IllegalArgumentException("분류 규칙 $id 가 없어요") }
+        val r = if (base != null && a.length() <= 2) base else ruleArgs(a.apply { if (!has("kind") && base == null) put("kind", "SPEND") }, base)
+        val days = (a.long("days") ?: 60).coerceIn(1, 400)
+        val m = repo.classifyMatches(r, days, now().toLocalDate())
+        val names = names()
+        val apps = apps()
+        return JSONObject().put("rule", describe(r, names, apps)).put("days", days)
+            .put("count", m.entries.size)
+            .put("items", JSONArray().apply { m.entries.sortedByDescending { it.epochDay }.take(30).forEach { put(entryJson(it, names, apps)) } })
+            .put("pending_questions", m.asks.size)
+            .put("questions", JSONArray().apply { m.asks.take(10).forEach { q -> put(JSONObject().put("id", q.id).put("label", q.label).put("amount", q.amount).put("app", appName(q.packageName, apps))) } })
+    }
+
+    private suspend fun budgetStatus(): JSONObject {
+        val budgets = repo.categoryBudgets.first()
+        val list = filtered(JSONObject())
+        val (from, to) = range(JSONObject())
+        val spent = list.groupBy { Category.of(it.category) }.mapValues { (_, l) -> l.sumOf(::spendValue) }.filterValues { it != 0L }
+        val cats = (budgets.keys + spent.keys).distinct().filter { !it.income }
+        val rows = cats.map { c ->
+            val b = budgets[c]
+            val u = spent[c] ?: 0L
+            JSONObject().put("category", c.name).put("label", c.label).put("spent", u)
+                .apply { if (b != null) { put("budget", b).put("left", b - u); if (u > b) put("over", u - b) } }
+        }.sortedByDescending { it.optLong("spent") }
+        return JSONObject().put("from", from.toString()).put("to", to.toString())
+            .put("budget_total", budgets.values.sum())
+            .put("spent_total", spent.filterKeys { !it.income }.values.sum())
+            .put("over_count", rows.count { it.has("over") })
+            .put("categories", JSONArray(rows))
+    }
+
+    private suspend fun findDuplicates(a: JSONObject): JSONObject {
+        val list = filtered(JSONObject().apply { a.str("from")?.let { put("from", it) }; a.str("to")?.let { put("to", it) } })
+            .filter { it.type == EntryType.SPEND.name || it.type == EntryType.INCOME.name || it.type == EntryType.EXCEPTION.name }
+        val names = names()
+        val apps = apps()
+        val pairs = mutableListOf<Pair<EntryEntity, EntryEntity>>()
+        list.groupBy { Triple(it.epochDay, it.amount, it.type) }.values.filter { it.size > 1 }.forEach { g ->
+            val sorted = g.sortedBy { it.minuteOfDay ?: 0 }
+            for (i in sorted.indices) for (j in i + 1 until sorted.size) {
+                val x = sorted[i]
+                val y = sorted[j]
+                val near = x.minuteOfDay != null && y.minuteOfDay != null && kotlin.math.abs(x.minuteOfDay - y.minuteOfDay) <= 15
+                val same = com.simbio.don.notify.Merchants.same(x.label, y.label)
+                if (near || same) pairs += x to y
+            }
+        }
+        return JSONObject().put("count", pairs.size)
+            .put("pairs", JSONArray().apply {
+                pairs.take(30).forEach { (x, y) ->
+                    put(JSONObject().put("a", entryJson(x, names, apps)).put("b", entryJson(y, names, apps))
+                        .put("why", if (com.simbio.don.notify.Merchants.same(x.label, y.label)) "같은 날 같은 금액·같은 이름" else "같은 날 같은 금액, 15분 안"))
+                }
+            })
+    }
+
+    private suspend fun proposeClassifyRule(a: JSONObject): JSONObject {
+        val action = a.str("action") ?: "add"
+        val base = when (action) {
+            "add" -> null
+            "edit" -> need(a, "id").let { id -> repo.classifyRulesNow().firstOrNull { it.id == id } ?: throw IllegalArgumentException("분류 규칙 $id 가 없어요 (classify_rules 참고)") }
+            else -> throw IllegalArgumentException("action은 add·edit")
+        }
+        val r = ruleArgs(a, base)
+        if (base != null && r == base && a.bool("top") != true) throw IllegalArgumentException("바꿀 칸이 없어요")
+        val top = a.bool("top") ?: false
+        val pending = a.bool("apply_pending") ?: true
+        val days = (a.long("fix_days") ?: 0).coerceIn(0, 400)
+        val names = names()
+        val apps = apps()
+        val m = repo.classifyMatches(r, maxOf(days, 1), now().toLocalDate())
+        val asks = if (pending) m.asks.size else 0
+        val fixable = r.action in setOf(com.simbio.don.notify.ClassifyAction.SPEND, com.simbio.don.notify.ClassifyAction.INCOME, com.simbio.don.notify.ClassifyAction.FIXED, com.simbio.don.notify.ClassifyAction.SALARY) &&
+            (r.category != null || r.label != null)
+        val fix = if (days > 0 && fixable) m.entries.size else 0
+        val tail = listOfNotNull(
+            asks.takeIf { it > 0 }?.let { "답 안 한 질문 ${it}건도" },
+            fix.takeIf { it > 0 }?.let { "지난 ${days}일 기록 최대 ${it}건 분류도 고치기" },
+            "맨 위로".takeIf { top },
+        )
+        return change(
+            "규칙 배우기",
+            (if (base == null) "분류 규칙 더하기: " else "분류 규칙 #${base.id} 고치기: ") + describe(r, names, apps) + (if (tail.isNotEmpty()) " · " + tail.joinToString(" · ") else ""),
+        ) {
+            val saved = repo.saveClassifyRule(r, top)
+            val answered = if (pending) repo.applyClassifyToAsks(saved.id) else 0
+            val fixed = if (days > 0 && fixable) repo.fixWithClassifyRule(saved.id, days, now().toLocalDate()) else 0
+            listOfNotNull("앞으로 그렇게 적어요", answered.takeIf { it > 0 }?.let { "질문 ${it}건에 답했어요" }, fixed.takeIf { it > 0 }?.let { "기록 ${it}건을 고쳤어요" }).joinToString(" · ")
+        }.put("matching_entries", m.entries.size).put("matching_questions", m.asks.size)
+    }
+
+    private fun ids(a: JSONObject, max: Int): List<Long> {
+        val v = a.opt("ids")
+        val list = when (v) {
+            is JSONArray -> (0 until v.length()).mapNotNull { (v.opt(it) as? Number)?.toLong() ?: v.optString(it).trim().toLongOrNull() }
+            null -> emptyList()
+            else -> v.toString().split(",").mapNotNull { it.trim().toLongOrNull() }
+        }.distinct()
+        if (list.isEmpty()) throw IllegalArgumentException("ids가 필요해요")
+        if (list.size > max) throw IllegalArgumentException("한 번에 ${max}건까지")
+        return list
+    }
+
+    private suspend fun proposeBulkEdit(a: JSONObject): JSONObject {
+        val ids = ids(a, 100)
+        val es = ids.map { id -> repo.entryNow(id) ?: throw IllegalArgumentException("기록 $id 를 찾지 못했어요") }
+        val c = category(a.str("category"))
+        val t = type(a.str("type"))
+        val acc = accountByName(a.str("account"), required = a.str("account") != null)
+        val label = a.str("label")
+        val names = names()
+        val parts = listOfNotNull(c?.let { "분류 ${it.label}" }, t?.let { "종류 ${it.name}" }, acc?.let { "통장 ${names[it]}" }, label?.let { "이름 '$it'" })
+        if (parts.isEmpty()) throw IllegalArgumentException("바꿀 칸이 없어요")
+        val sum = es.sumOf { it.amount }
+        return change("여러 건 고치기", "기록 ${es.size}건 (합 ${won(sum)}) → " + parts.joinToString(", ")) {
+            var n = 0
+            ids.forEach { id ->
+                val e = repo.entryNow(id) ?: return@forEach
+                val next = e.copy(category = c?.name ?: e.category, type = t?.name ?: e.type, label = label ?: e.label)
+                if (next != e) repo.updateEntry(next, e, applyToSameLabel = false)
+                acc?.let { repo.chooseAccount(id, it) }
+                n++
+            }
+            "기록 ${n}건을 고쳤어요"
+        }
+    }
+
+    private suspend fun proposeBulkDelete(a: JSONObject): JSONObject {
+        val ids = ids(a, 50)
+        val es = ids.map { id -> repo.entryNow(id) ?: throw IllegalArgumentException("기록 $id 를 찾지 못했어요") }
+        val why = a.str("reason")
+        val sample = es.take(3).joinToString(", ") { "${short(LocalDate.ofEpochDay(it.epochDay))} ${it.label} ${won(it.amount)}" } + if (es.size > 3) " 외 ${es.size - 3}건" else ""
+        return change("여러 건 지우기", "기록 ${es.size}건 지우기: $sample" + (why?.let { " ($it)" } ?: "")) {
+            var n = 0
+            ids.forEach { id -> repo.entryNow(id)?.let { repo.deleteEntry(it); n++ } }
+            "기록 ${n}건을 지웠어요"
+        }
+    }
+
     // ── 제안 (바꾸지 않는다) ──
 
     private suspend fun accountByName(name: String?, required: Boolean = false): Long? {
@@ -904,7 +1253,12 @@ class LedgerHarness(
                 val ends = listOfNotNull(m.fromAccountId?.let(names::get), m.toAccountId?.let(names::get)).joinToString(" → ")
                 change("규칙 지우기", "'${m.key}' 내 통장끼리 이체 ($ends) 잊기") { repo.forgetMoveRule(id); "잊었어요" }
             }
-            else -> throw IllegalArgumentException("kind는 category·account_word·notification·move")
+            "classify" -> {
+                val id = need(a, "id")
+                val r = repo.classifyRulesNow().firstOrNull { it.id == id } ?: throw IllegalArgumentException("분류 규칙 $id 가 없어요 (classify_rules 참고)")
+                change("규칙 지우기", "내 분류 규칙 지우기: ${describe(r, names, apps())}") { repo.deleteClassifyRule(id); "지웠어요" }
+            }
+            else -> throw IllegalArgumentException("kind는 category·account_word·notification·move·classify")
         }
     }
 
