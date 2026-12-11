@@ -132,7 +132,7 @@ class WidgetsTest {
             expense = com.simbio.don.budget.Stats.daily(inMonth),
         )
         val (gw, gh) = GrassWidget.imageSize(250f, 110f)
-        val grass = com.simbio.don.budget.Grasses.of(entries, day, WidgetArt.GRASS_WEEKS, 30_000, since = day.minusDays(400))
+        val grass = com.simbio.don.budget.Grasses.of(entries, day, GrassWidget.weeksFor(gw, gh), 30_000, since = day.minusDays(400))
         save("grass", WidgetArt.grass(grass, gw, gh, 2f))
         save("calendar", WidgetArt.calendar(cal, 306f, 256f, 2f))
         val px = com.simbio.don.app.ui.kit.CharacterRenderer.pixels(context, com.simbio.don.game.CharacterLook.MALE, com.simbio.don.game.Mood.HAPPY)
@@ -162,6 +162,22 @@ class WidgetsTest {
 
         val buddyView = render(runBlocking { BuddyWidget().views(context, 4, 170f, 170f) }, 170, 170, "w4_buddy")
         assertTrue(buddyView.text(R.id.widget_sub).isNotBlank())
+    }
+
+    @Test
+    fun 잔디_위젯은_가로가_넓으면_주를_늘려_양옆을_채운다() {
+        // 헬리오스 4×2 위젯과 같은 크기(250×110dp)면 7줄 높이에 맞춘 칸으로 18주가 들어간다
+        val (gw, gh) = GrassWidget.imageSize(250f, 110f)
+        val weeks = GrassWidget.weeksFor(gw, gh)
+        assertEquals(18, weeks)
+        // 7줄 높이에 맞춘 칸 간격으로 그린 칸들이 가로 폭을 넘지 않는다
+        val pitch = gh / 7f
+        assertTrue(weeks * pitch - pitch * 0.18f <= gw + 0.01f)
+        // 더 넓으면 더 많이, 그래도 1년(53주)까지
+        assertTrue(GrassWidget.weeksFor(GrassWidget.imageSize(330f, 110f).first, gh) > weeks)
+        assertEquals(GrassWidget.MAX_WEEKS, GrassWidget.weeksFor(2000f, gh))
+        // 세로로 길쭉해도 12주보다 줄지 않는다
+        assertEquals(WidgetArt.GRASS_WEEKS, GrassWidget.weeksFor(100f, 300f))
     }
 
     @Test

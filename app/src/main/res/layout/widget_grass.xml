@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 절약 잔디 위젯: 7줄 × 12주 칸만, 글씨 없이 -->
+<!-- 절약 잔디 위젯: 7줄 × 주 칸만, 글씨 없이 (주 수는 위젯 가로 폭에 맞춤, 적어도 12주) -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"

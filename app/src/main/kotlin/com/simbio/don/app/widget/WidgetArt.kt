@@ -61,7 +61,7 @@ object WidgetArt {
     const val GRASS_WEEKS = 12
 
     /**
-     * 절약 잔디: 7줄 × 12주 둥근 네모만. 글씨·범례 없이 칸이 가운데에 가지런히, 오늘 칸만 테두리.
+     * 절약 잔디: 7줄 × 주 수만큼 둥근 네모만 (주 수는 위젯 폭에 맞춰 [GrassWidget.weeksFor]). 글씨·범례 없이 칸이 가운데에 가지런히, 오늘 칸만 테두리.
      * 안 쓴 날일수록 진한 초록, 하루 몫을 넘긴 날은 빨강.
      */
     fun grass(g: Grass, widthDp: Float, heightDp: Float, density: Float, st: WidgetStyle = WidgetStyle.Light): Bitmap {
