@@ -59,6 +59,15 @@ object Motion {
     /** 폰 설정에서 애니메이션을 껐다 (앱 설정 "효과 늘 보기"를 켜면 false) */
     var reduced by mutableStateOf(false)
 
+    /** 머티리얼 강조 곡선: 빠르게 나와 부드럽게 멈춘다 (화면·카드가 들어올 때) */
+    val EaseOut = androidx.compose.animation.core.CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
+
+    /** 천천히 떠나 빠르게 사라진다 (닫힐 때) */
+    val EaseIn = androidx.compose.animation.core.CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
+
+    /** 기본 곡선 (자리 옮김·색 바뀜) */
+    val Ease = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)
+
     /** 한 번 등장 효과를 보인 화면 (다시 그릴 때마다 또 튀지 않게) */
     internal val shown = mutableSetOf<String>()
 }
@@ -74,16 +83,28 @@ fun RollingText(
     color: Color,
     fontWeight: FontWeight = FontWeight.Bold,
     modifier: Modifier = Modifier,
+    /** 주면 처음 보일 때 0에서 굴러 올라온다 (앱을 켠 동안 이 이름으로 한 번) */
+    rollInKey: String? = null,
 ) {
     if (Motion.reduced) {
         Text(text, fontSize = fontSize, fontWeight = fontWeight, color = color, maxLines = 1, modifier = modifier)
         return
     }
-    var last by remember { mutableStateOf(text) }
-    val up = digits(text) >= digits(last)
-    LaunchedEffect(text) { last = text }
+    val rollIn = remember { rollInKey != null && rollInKey !in Motion.shown }
+    // 지금 그리는 글자 (처음 굴러 올라올 때는 숫자만 0으로 시작)
+    var shown by remember { mutableStateOf(if (rollIn) text.map { if (it.isDigit()) '0' else it }.joinToString("") else text) }
+    var last by remember { mutableStateOf(shown) }
+    LaunchedEffect(text) {
+        if (shown != text) {
+            if (rollIn && rollInKey !in Motion.shown) kotlinx.coroutines.delay(180)
+            last = shown
+            shown = text
+        }
+        rollInKey?.let { Motion.shown += it }
+    }
+    val up = digits(shown) >= digits(last)
     // 오른쪽 끝 자리부터 맞춰 굴린다 (자릿수가 바뀌어도 일의 자리끼리)
-    val chars = text.toList()
+    val chars = shown.toList()
     Row(modifier.clearAndSetSemantics { this.text = AnnotatedString(text) }) {
         chars.forEachIndexed { i, c ->
             val fromRight = chars.size - i
@@ -92,8 +113,10 @@ fun RollingText(
                     targetState = c,
                     transitionSpec = {
                         val d = if (up) 1 else -1
-                        (slideInVertically(spring(dampingRatio = 0.7f, stiffness = 380f)) { h -> h * d } + fadeIn(tween(140)))
-                            .togetherWith(slideOutVertically(tween(160)) { h -> -h * d } + fadeOut(tween(120)))
+                        // 오른쪽 자리일수록 조금 늦게 멈춰 차르륵 넘어가는 느낌
+                        val stiff = (420f - fromRight * 18f).coerceAtLeast(220f)
+                        (slideInVertically(spring(dampingRatio = 0.72f, stiffness = stiff)) { h -> h * d } + fadeIn(tween(160)))
+                            .togetherWith(slideOutVertically(tween(170, easing = Motion.EaseIn)) { h -> -h * d } + fadeOut(tween(120)))
                     },
                     label = "roll",
                 ) { ch ->
@@ -203,4 +226,48 @@ fun BurstLayer() {
             if (i % 2 == 0) drawCircle(Color.White.copy(alpha = alpha * 0.7f), s * 0.35f, p - Offset(s * 0.25f, s * 0.25f))
         }
     }
+}
+
+/**
+ * 남은 몫을 보여 주는 둥근 게이지. [fraction]은 남은 비율 (1 = 다 남음, 0 = 다 씀).
+ * 처음 보일 때 0에서 차오르고, 바뀌면 부드럽게 따라간다. 가운데에 [content].
+ */
+@Composable
+fun RingGauge(
+    fraction: Float,
+    color: Color,
+    modifier: Modifier = Modifier,
+    track: Color = DonColors.Track,
+    stroke: Dp = 10.dp,
+    content: @Composable () -> Unit = {},
+) {
+    val target = fraction.coerceIn(0f, 1f)
+    val p = remember { Animatable(if (Motion.reduced) target else 0f) }
+    LaunchedEffect(target) {
+        if (Motion.reduced) p.snapTo(target) else p.animateTo(target, tween(900, easing = Motion.EaseOut))
+    }
+    val tint by androidx.compose.animation.animateColorAsState(color, tween(400), label = "ring")
+    Box(modifier, contentAlignment = Alignment.Center) {
+        Canvas(Modifier.matchParentSize()) {
+            val w = stroke.toPx()
+            val inset = w / 2
+            val arc = androidx.compose.ui.geometry.Size(size.width - w, size.height - w)
+            val tl = Offset(inset, inset)
+            val cap = androidx.compose.ui.graphics.drawscope.Stroke(w, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            drawArc(track, -90f, 360f, false, tl, arc, style = cap)
+            val sweep = 360f * p.value
+            if (sweep > 0.5f) drawArc(tint, -90f, sweep, false, tl, arc, style = cap)
+        }
+        content()
+    }
+}
+
+/** 막대·게이지가 처음 보일 때 0에서 차오르는 값 ([target]이 바뀌면 따라간다) */
+@Composable
+fun animatedFill(target: Float, durationMs: Int = 700): Float {
+    val p = remember { Animatable(if (Motion.reduced) target else 0f) }
+    LaunchedEffect(target) {
+        if (Motion.reduced) p.snapTo(target) else p.animateTo(target, tween(durationMs, easing = Motion.EaseOut))
+    }
+    return p.value
 }

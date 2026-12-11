@@ -1,0 +1,38 @@
+# 디자인 개편 확인용 (임시): 이 브랜치에 올리면 화면 사진을 찍어 design-preview 릴리스에 올린다. 머지 전에 지운다.
+name: Design preview screenshots
+
+on:
+  push:
+    branches: [claude/midas-design-refresh]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: design-preview
+  cancel-in-progress: true
+
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: 화면 사진 찍기
+        run: >
+          ./gradlew :app:testDebugUnitTest -Pscreenshots --console=plain
+          --tests 'com.simbio.don.app.QuickAddFlowTest'
+          --tests 'com.simbio.don.app.DarkModeTest'
+          --tests 'com.simbio.don.app.AppFlowTest'
+      - name: 사진 올리기
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd app/build/screenshots && zip -q ../../../shots.zip *.png && cd -
+          gh release delete design-preview --yes --cleanup-tag || true
+          gh release create design-preview shots.zip --prerelease --target "$GITHUB_SHA" --title "디자인 미리보기 (임시)" --notes "커밋 ${GITHUB_SHA::7} 화면 사진"

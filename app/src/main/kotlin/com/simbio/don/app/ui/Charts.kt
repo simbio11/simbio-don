@@ -72,7 +72,7 @@ object ChartColors {
     val InkPrimary: Color get() = DonColors.Ink
     val InkSecondary: Color get() = DonColors.InkSoft
     val InkMuted: Color get() = DonColors.InkMuted
-    val Critical: Color get() = if (DonColors.dark) Color(0xFFFF6B6B) else Color(0xFFD03B3B)
+    val Critical: Color get() = DonColors.Warn
 
     /** 달력 칸: 하루 지출 크기 (한 색, 옅음 → 진함. 어둡게 모드는 어두움 → 밝음) */
     val Ramp: List<Color>
@@ -266,7 +266,7 @@ fun CategoryBars(
                 }
                 Spacer(Modifier.height(6.dp))
                 Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(ChartColors.Track)) {
-                    val frac = if (max == 0L) 0f else t.amount.toFloat() / max
+                    val frac = com.simbio.don.app.ui.kit.animatedFill(if (max == 0L) 0f else t.amount.toFloat() / max, 800)
                     Box(Modifier.fillMaxWidth(frac.coerceAtLeast(0.01f)).height(6.dp).clip(RoundedCornerShape(3.dp)).background(t.category.tint))
                 }
                 previous[t.category]?.let { p ->
@@ -289,10 +289,13 @@ fun CategoryBars(
 @Composable
 fun Meter(spent: Long, budget: Long, modifier: Modifier = Modifier) {
     val over = budget in 1..<spent
-    val frac = if (budget <= 0) (if (spent > 0) 1f else 0f) else (spent.toFloat() / budget).coerceIn(0f, 1f)
+    val target = if (budget <= 0) (if (spent > 0) 1f else 0f) else (spent.toFloat() / budget).coerceIn(0f, 1f)
+    // 처음 보일 때 0에서 차오르고, 쓴 돈이 바뀌면 부드럽게 따라간다
+    val frac = com.simbio.don.app.ui.kit.animatedFill(target)
+    val fill by androidx.compose.animation.animateColorAsState(if (over) ChartColors.Critical else ChartColors.Series, label = "meter")
     Box(modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)).background(ChartColors.Track)) {
-        if (frac > 0f) {
-            Box(Modifier.fillMaxWidth(frac).height(10.dp).clip(RoundedCornerShape(5.dp)).background(if (over) ChartColors.Critical else ChartColors.Series))
+        if (frac > 0.001f) {
+            Box(Modifier.fillMaxWidth(frac).height(10.dp).clip(RoundedCornerShape(5.dp)).background(fill))
         }
     }
 }
@@ -340,7 +343,7 @@ fun StatTile(label: String, value: String, sub: String? = null, modifier: Modifi
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Text(label, fontSize = 12.sp, color = ChartColors.InkMuted, maxLines = 1)
-        Text(value, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = ChartColors.InkPrimary, maxLines = 1)
+        Text(value, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = ChartColors.InkPrimary, maxLines = 1)
         sub?.let { Text(it, fontSize = 11.sp, color = ChartColors.InkMuted, maxLines = 1) }
     }
 }

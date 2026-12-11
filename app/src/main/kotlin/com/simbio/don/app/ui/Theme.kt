@@ -69,35 +69,37 @@ class DonPalette(
     val warnFill: Color = warn,
 ) {
     companion object {
-        /** Midas (0.45): 앱 아이콘처럼 상아·양피지 바탕 + 먹 글자 + 옛 금. 수입은 청금석 파랑, 지출은 로마 빨강, 좋음은 월계수 초록 */
+        /**
+         * Midas 0.47 "맑음": 옅은 회색 바탕 위 흰 카드, 먹 글자, 강조는 에메랄드 하나 (돈이 자라는 색).
+         * 그라데이션·빛 없이 깔끔하게. 수입은 파랑, 지출은 빨강 (가계부 관례), 게임(모의 지갑·집)은 보라.
+         */
         val Light = DonPalette(
             dark = false,
-            bg = Color(0xFFF4F0E6), surface = Color(0xFFFFFDF8), surfaceAlt = Color(0xFFEFE9DC),
-            ink = Color(0xFF1E1B16), inkSoft = Color(0xFF4A4439), inkMuted = Color(0xFF6B6356), inkFaint = Color(0xFFB3AA99),
-            line = Color(0xFFE2DACA), onInk = Color(0xFFFFFDF8),
-            real = Color(0xFF8A6A1F), realDeep = Color(0xFF6B5016), realSurface = Color(0xFFF6EDD6),
-            game = Color(0xFF7A4A8C), gameDeep = Color(0xFF5B3069), gameSurface = Color(0xFFF5EEF6),
-            highlight = Color(0xFFC9A227),
-            income = Color(0xFF2F5D9E), expense = Color(0xFFB3362C), transfer = Color(0xFF8E877A),
-            warn = Color(0xFFB3362C), warnSurface = Color(0xFFFBEDEA), good = Color(0xFF3F6B2A), goodSurface = Color(0xFFEEF4E6),
-            fire = Color(0xFFC25A16), fireSurface = Color(0xFFFBEEE2), track = Color(0xFFEEE8DC),
-            realFill = Color(0xFF8A6A1F), gameFill = Color(0xFF6E3F80), goodFill = Color(0xFF3F6B2A), warnFill = Color(0xFFA8322A),
+            bg = Color(0xFFF2F4F6), surface = Color(0xFFFFFFFF), surfaceAlt = Color(0xFFF0F2F5),
+            ink = Color(0xFF191F28), inkSoft = Color(0xFF4E5968), inkMuted = Color(0xFF636E7C), inkFaint = Color(0xFFB0B8C1),
+            line = Color(0xFFE5E8EB), onInk = Color(0xFFFFFFFF),
+            real = Color(0xFF087F57), realDeep = Color(0xFF06664A), realSurface = Color(0xFFEAF7F1),
+            game = Color(0xFF6E4CE0), gameDeep = Color(0xFF4E2FBF), gameSurface = Color(0xFFF1EDFD),
+            highlight = Color(0xFFF2A900),
+            income = Color(0xFF2B6BE6), expense = Color(0xFFD92D33), transfer = Color(0xFF8B95A1),
+            warn = Color(0xFFD92D33), warnSurface = Color(0xFFFDECEC), good = Color(0xFF087F57), goodSurface = Color(0xFFEAF7F1),
+            fire = Color(0xFFE8590C), fireSurface = Color(0xFFFFF0E6), track = Color(0xFFECEFF2),
+            realFill = Color(0xFF087F57), gameFill = Color(0xFF6345D6), goodFill = Color(0xFF087F57), warnFill = Color(0xFFD2282E),
         )
 
-        /** 어두운 화면: 따뜻한 먹색 바탕, 카드는 한 단계 밝게, 글자는 상아색. 금은 글자용으로 밝게, 흰 글자 버튼은 진한 금 */
+        /** 어두운 화면: 푸른 기 도는 먹색 바탕, 카드는 한 단계 밝게. 강조색은 글자용으로 밝게, 흰 글자 버튼은 진하게 */
         val Dark = DonPalette(
             dark = true,
-            bg = Color(0xFF11100D), surface = Color(0xFF1C1A16), surfaceAlt = Color(0xFF282520),
-            ink = Color(0xFFEFE9DC), inkSoft = Color(0xFFC8BFAD), inkMuted = Color(0xFF9A917F), inkFaint = Color(0xFF625B4F),
-            line = Color(0xFF36322B), onInk = Color(0xFF1E1B16),
-            real = Color(0xFFD8B45C), realDeep = Color(0xFFEBD08A), realSurface = Color(0xFF2C2414),
-            game = Color(0xFFB892C9), gameDeep = Color(0xFFD6BEE2), gameSurface = Color(0xFF261D2B),
-            highlight = Color(0xFFE3BE4F),
-            income = Color(0xFF7EA6E0), expense = Color(0xFFE8766B), transfer = Color(0xFF8E877A),
-            warn = Color(0xFFE8766B), warnSurface = Color(0xFF3A1F1B), good = Color(0xFF8DBA6A), goodSurface = Color(0xFF1D2A17),
-            fire = Color(0xFFE99155), fireSurface = Color(0xFF3A2717), track = Color(0xFF2A2722),
-            // 어두운 화면의 금·보라·초록·빨강은 글자용으로 밝아서, 흰 글자를 올리는 버튼은 진하게
-            realFill = Color(0xFF8A6A1F), gameFill = Color(0xFF6E3F80), goodFill = Color(0xFF3F6B2A), warnFill = Color(0xFFA8322A),
+            bg = Color(0xFF0E1013), surface = Color(0xFF17191E), surfaceAlt = Color(0xFF22252B),
+            ink = Color(0xFFECEEF1), inkSoft = Color(0xFFC2C7CF), inkMuted = Color(0xFF8D95A1), inkFaint = Color(0xFF4C535D),
+            line = Color(0xFF2A2E35), onInk = Color(0xFF121418),
+            real = Color(0xFF3DD29C), realDeep = Color(0xFF7FE6C1), realSurface = Color(0xFF0F2A21),
+            game = Color(0xFFA48BFF), gameDeep = Color(0xFFC9B9FF), gameSurface = Color(0xFF211B36),
+            highlight = Color(0xFFFFC53D),
+            income = Color(0xFF6FA2FF), expense = Color(0xFFFF6B6E), transfer = Color(0xFF8D95A1),
+            warn = Color(0xFFFF6B6E), warnSurface = Color(0xFF3A1A1C), good = Color(0xFF3DD29C), goodSurface = Color(0xFF0F2A21),
+            fire = Color(0xFFFF922B), fireSurface = Color(0xFF3A2612), track = Color(0xFF262A31),
+            realFill = Color(0xFF087F57), gameFill = Color(0xFF6345D6), goodFill = Color(0xFF087F57), warnFill = Color(0xFFD2282E),
         )
     }
 }
@@ -106,8 +108,8 @@ class DonPalette(
 enum class ThemeMode(val label: String) { SYSTEM("폰 설정 따라"), LIGHT("밝게"), DARK("어둡게") }
 
 /**
- * 색. 양피지 바탕 위에 상아 카드를 올리는 화면 (어둡게 모드에서는 따뜻한 먹색 바탕 위 짙은 카드) — Midas 아이콘(먹 선 + 옛 금)과 어울리게.
- * 현실 돈(원)은 금, 게임(모의 지갑·집)은 보라 카드로 나눈다. 두 영역이 섞여 보이면 안 된다.
+ * 색. 옅은 회색 바탕 위에 흰 카드를 올리는 화면 (어둡게 모드에서는 먹색 바탕 위 짙은 카드).
+ * 현실 돈(원)은 에메랄드, 게임(모의 지갑·집)은 보라 카드로 나눈다. 두 영역이 섞여 보이면 안 된다.
  * 지금 색 벌은 [palette] — 앱이 켜질 때와 설정을 바꿀 때 바꾸고, 읽는 화면은 저절로 다시 그려진다.
  */
 object DonColors {
@@ -179,13 +181,14 @@ object DonColors {
     }
 
     /** 스낵바 (두 모드 모두 짙은 바탕) */
-    val Toast: Color get() = if (palette.dark) Color(0xFF3A352D) else Color(0xFF1E1B16)
+    val Toast: Color get() = if (palette.dark) Color(0xFF2E3239) else Color(0xFF191F28)
 }
 
 private fun Typography.tuned(): Typography {
     // 줄 높이를 모두 글자 크기 비례(em)로: 큰 글자가 두 줄이 돼도 겹치지 않고,
     // 머티리얼 입력창이 스타일 사이를 섞을 때 단위가 같아야 한다
-    fun TextStyle.g() = copy(lineHeight = 1.4.em, letterSpacing = (-0.01).em)
+    // 숫자는 고정폭(tnum): 금액이 바뀌거나 굴러가도 글자 폭이 흔들리지 않고, 줄마다 자리가 맞는다
+    fun TextStyle.g() = copy(lineHeight = 1.4.em, letterSpacing = (-0.01).em, fontFeatureSettings = "tnum")
     return copy(
         displayLarge = displayLarge.g(), displayMedium = displayMedium.g(), displaySmall = displaySmall.g(),
         headlineLarge = headlineLarge.g(), headlineMedium = headlineMedium.g(), headlineSmall = headlineSmall.g(),
@@ -253,9 +256,9 @@ fun DonTheme(content: @Composable () -> Unit) {
         shapes = Shapes(
             extraSmall = RoundedCornerShape(8.dp),
             small = RoundedCornerShape(10.dp),
-            medium = RoundedCornerShape(12.dp),
-            large = RoundedCornerShape(16.dp),
-            extraLarge = RoundedCornerShape(24.dp),
+            medium = RoundedCornerShape(14.dp),
+            large = RoundedCornerShape(20.dp),
+            extraLarge = RoundedCornerShape(28.dp),
         ),
         content = content,
     )
@@ -274,12 +277,12 @@ fun PanelTitle(
             it()
             Spacer(Modifier.width(6.dp))
         }
-        Text(title, color = color, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.weight(1f))
+        Text(title, color = color, fontWeight = FontWeight.Bold, fontSize = 16.sp, letterSpacing = (-0.01).em, modifier = Modifier.weight(1f))
         trailing?.invoke()
     }
 }
 
-/** 실제 내 돈 영역 (상아 카드 + 금 글자) */
+/** 실제 내 돈 영역 (흰 카드) */
 @Composable
 fun RealCard(
     title: String,
@@ -288,7 +291,7 @@ fun RealCard(
     trailing: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(modifier.fillMaxWidth().card().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(modifier.fillMaxWidth().card().padding(horizontal = 18.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         PanelTitle(title, DonColors.Ink, icon, trailing)
         content()
     }
@@ -303,7 +306,7 @@ fun GameCard(
     trailing: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(modifier.fillMaxWidth().card(DonColors.GameSurface).padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier.fillMaxWidth().card(DonColors.GameSurface).padding(horizontal = 18.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         PanelTitle(title, DonColors.GameDeep, icon, trailing)
         content()
     }
@@ -313,7 +316,7 @@ fun GameCard(
 @Composable
 fun ScreenTitle(text: String, modifier: Modifier = Modifier, trailing: (@Composable () -> Unit)? = null) {
     Row(modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(text, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = DonColors.Ink, modifier = Modifier.weight(1f))
+        Text(text, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.02).em, color = DonColors.Ink, modifier = Modifier.weight(1f))
         trailing?.invoke()
     }
 }

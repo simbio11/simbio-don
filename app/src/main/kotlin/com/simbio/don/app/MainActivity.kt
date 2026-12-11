@@ -478,6 +478,8 @@ class MainActivity : ComponentActivity() {
         BackHandler(enabled = screens.isEmpty && tab != Tab.Home) { tab = Tab.Home }
 
         val names = home.accounts.associate { it.account.id to it.account.name }
+        val quickScope = rememberCoroutineScope()
+        Box(Modifier.fillMaxSize()) {
         // 어디서든 두 손가락으로 위로 끌면 지금 화면이 살짝 밀려 올라가고 아래에서 AI 비서가 튀어나온다
         AiSheetHost(screens) {
             ScreenHost(
@@ -492,7 +494,26 @@ class MainActivity : ComponentActivity() {
                 Overlay(o, home, close, open = { screens.push(it) }, goHouse = { screens.clear(); tab = Tab.House }, screens = screens)
             }
         }
+        // + 버튼을 길게 누르면 올라오는 빠른 기록 판
+        com.simbio.don.app.ui.QuickAddLayer(
+            open = quickAddOpen,
+            entries = home.entries,
+            today = home.today,
+            onClose = { quickAddOpen = false },
+            onSave = { d ->
+                vm.save(d, null)
+                quickScope.launch { snackbar.showSnackbar("${d.label} ${com.simbio.don.app.ui.won(d.amount)} 기록했어요", duration = SnackbarDuration.Short) }
+            },
+            onDetail = { d ->
+                quickAddOpen = false
+                screens.push(Overlay.Edit(null, d))
+            },
+        )
+        }
     }
+
+    /** 빠른 기록 판이 열려 있는지 */
+    private var quickAddOpen by mutableStateOf(false)
 
     /** 홈 AI 카드 등에서 AI 비서 패널을 열어 달라는 요청 (한 번 늘 때마다 연다) */
     private var aiOpenRequest by mutableStateOf(0)
@@ -629,7 +650,7 @@ class MainActivity : ComponentActivity() {
                         shape = RoundedCornerShape(14.dp),
                         containerColor = DonColors.Toast,
                         contentColor = Color.White,
-                        actionColor = Color(0xFF8FB0FF),
+                        actionColor = Color(0xFF6EE7B7),
                     )
                 }
             },
@@ -654,6 +675,7 @@ class MainActivity : ComponentActivity() {
                             screens.push(Overlay.Edit(null, d?.let { EntryDraft(it, 0, "", EntryType.SPEND, Category.ETC, "", false) }))
                         },
                         contentDescription = "가계부 쓰기",
+                        onLongClick = { quickAddOpen = true },
                     )
                 }
             },

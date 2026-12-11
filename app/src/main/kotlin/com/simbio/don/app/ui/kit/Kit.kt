@@ -21,6 +21,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -65,7 +68,7 @@ import com.simbio.don.budget.Category
 // ── 카드 ────────────────────────────────────────────────────
 
 /** 둥근 카드 바탕 */
-fun Modifier.card(color: Color = DonColors.Surface, radius: Dp = 16.dp): Modifier =
+fun Modifier.card(color: Color = DonColors.Surface, radius: Dp = 20.dp): Modifier =
     this.clip(RoundedCornerShape(radius)).background(color)
 
 /** 처음 나타날 때 톡 튀어나오는 효과 */
@@ -338,17 +341,51 @@ fun Badge(text: String, color: Color = DonColors.Real, fill: Color = color.copy(
     )
 }
 
-/** + 버튼 */
+/**
+ * + 버튼. 누르면 [onClick], 길게 누르면 [onLongClick] (빠른 기록).
+ * 처음 보일 때 톡 튀어나오고, 누르면 + 가 살짝 돌며 들어갔다 튀어 돌아온다.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun AddFab(onClick: () -> Unit, contentDescription: String, modifier: Modifier = Modifier) {
-    FloatingActionButton(
-        onClick = onClick,
-        modifier = modifier.semantics { this.contentDescription = contentDescription },
-        shape = CircleShape,
-        containerColor = DonColors.RealFill,
-        contentColor = Color.White,
-        elevation = FloatingActionButtonDefaults.elevation(6.dp, 8.dp),
-    ) { Icon(UiIcon.ADD, 28.dp, Color.White) }
+fun AddFab(onClick: () -> Unit, contentDescription: String, modifier: Modifier = Modifier, onLongClick: (() -> Unit)? = null) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val view = LocalView.current
+    val bounce = rememberBounce()
+    val enter = remember { Animatable(if (Motion.reduced) 1f else 0f) }
+    LaunchedEffect(Unit) { enter.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 380f)) }
+    val turn by animateFloatAsState(if (pressed && !Motion.reduced) 90f else 0f, spring(dampingRatio = 0.6f, stiffness = 500f), label = "fab")
+    val hold by animateFloatAsState(if (pressed) 0.92f else 1f, spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium), label = "fabHold")
+    Box(
+        modifier
+            .graphicsLayer {
+                val k = enter.value * hold * bounce.value.value
+                scaleX = k
+                scaleY = k
+            }
+            .size(60.dp)
+            .shadow(10.dp, CircleShape, ambientColor = DonColors.RealFill, spotColor = DonColors.RealFill)
+            .clip(CircleShape)
+            .background(DonColors.RealFill)
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = androidx.compose.material3.ripple(color = Color.White),
+                role = Role.Button,
+                onLongClick = onLongClick?.let { lc ->
+                    {
+                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        lc()
+                    }
+                },
+                onClick = {
+                    Feedback.tap(view)
+                    bounce.play(0.9f)
+                    onClick()
+                },
+            )
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center,
+    ) { Icon(UiIcon.ADD, 30.dp, Color.White, Modifier.graphicsLayer { rotationZ = turn }) }
 }
 
 // ── 아이콘 (Material Symbols Rounded, Apache 2.0) ────────────
@@ -538,45 +575,62 @@ data class TabItem(val label: String, val icon: UiIcon, val selectedIcon: UiIcon
 fun TabBar(items: List<TabItem>, selected: Int, onSelect: (Int) -> Unit) {
     Column(Modifier.fillMaxWidth().background(DonColors.Surface)) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(DonColors.Line))
-        Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp)) {
-            items.forEachIndexed { i, item ->
-                val on = i == selected
-                val view = LocalView.current
-                val interaction = remember { MutableInteractionSource() }
-                val pressed by interaction.collectIsPressedAsState()
-                // 고르면 아이콘이 톡 튀어 오른다
-                val bump by animateFloatAsState(
-                    when {
-                        pressed -> 0.88f
-                        on -> 1.08f
-                        else -> 1f
-                    },
-                    spring(dampingRatio = 0.4f, stiffness = Spring.StiffnessMedium),
-                    label = "tab",
-                )
-                Column(
-                    Modifier
-                        .weight(1f)
-                        .clickable(
-                            interaction,
-                            indication = null,
-                            role = Role.Tab,
-                            onClick = {
-                                if (!on) Feedback.tap(view)
-                                onSelect(i)
-                            },
-                        )
-                        .padding(vertical = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Icon(if (on) item.selectedIcon else item.icon, 26.dp, if (on) DonColors.Ink else DonColors.InkFaint, Modifier.scale(bump))
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        item.label,
-                        fontSize = 11.sp,
-                        fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
-                        color = if (on) DonColors.Ink else DonColors.InkMuted,
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 6.dp)) {
+            val cell = maxWidth / items.size.coerceAtLeast(1)
+            // 고른 탭 아이콘 뒤로 옅은 알약이 미끄러져 간다
+            val x by androidx.compose.animation.core.animateDpAsState(
+                cell * selected,
+                if (Motion.reduced) androidx.compose.animation.core.snap() else spring(dampingRatio = 0.74f, stiffness = 520f),
+                label = "tabPill",
+            )
+            val pillW = 58.dp
+            Box(
+                Modifier.offset(x = x + (cell - pillW) / 2).size(pillW, 32.dp)
+                    .clip(RoundedCornerShape(16.dp)).background(DonColors.RealSurface),
+            )
+            Row(Modifier.fillMaxWidth()) {
+                items.forEachIndexed { i, item ->
+                    val on = i == selected
+                    val view = LocalView.current
+                    val interaction = remember { MutableInteractionSource() }
+                    val pressed by interaction.collectIsPressedAsState()
+                    // 고르면 아이콘이 톡 튀어 오른다
+                    val bump by animateFloatAsState(
+                        when {
+                            pressed -> 0.86f
+                            on -> 1.06f
+                            else -> 1f
+                        },
+                        spring(dampingRatio = 0.4f, stiffness = Spring.StiffnessMedium),
+                        label = "tab",
                     )
+                    val tint by androidx.compose.animation.animateColorAsState(if (on) DonColors.Real else DonColors.InkMuted, label = "tabTint")
+                    val labelColor by androidx.compose.animation.animateColorAsState(if (on) DonColors.Ink else DonColors.InkMuted, label = "tabLabel")
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .clickable(
+                                interaction,
+                                indication = null,
+                                role = Role.Tab,
+                                onClick = {
+                                    if (!on) Feedback.tap(view)
+                                    onSelect(i)
+                                },
+                            ),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box(Modifier.size(pillW, 32.dp), contentAlignment = Alignment.Center) {
+                            Icon(if (on) item.selectedIcon else item.icon, 24.dp, tint, Modifier.scale(bump))
+                        }
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            item.label,
+                            fontSize = 11.sp,
+                            fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+                            color = labelColor,
+                        )
+                    }
                 }
             }
         }
