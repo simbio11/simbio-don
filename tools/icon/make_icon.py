@@ -2,10 +2,11 @@
 """
 신화 시리즈 앱 아이콘 (미다스 · 므네메 · 헬리오스) — 세 앱이 같은 크기·같은 느낌이 되게 같은 순서·같은 숫자로 만든다.
 
-  python3 make_icon.py <받은 그림.png> <res 폴더> [--fit 58.9] [--dy 1] [--preview 미리보기.png]
+  python3 make_icon.py <받은 그림.png> <res 폴더> [--fit 58.9] [--dx 1.28] [--dy 3.71] [--preview 미리보기.png]
 
 1. 받은 그림에서 바깥 틀(어두운 테두리)과 바깥 흰 바탕을 지운다 — 얼굴 안의 흰 칸은 그대로 (구석에서부터 채우기)
-2. 그림의 가장 긴 변을 108dp 판의 --fit dp로 맞추고 가운데 + --dy dp 아래 — 시리즈는 얼굴 크기로 맞춘다 (docs/icon-series.md 2절)
+2. 그림의 가장 긴 변을 108dp 판의 --fit dp로 맞추고 가운데에서 --dx dp 오른쪽 · --dy dp 아래 — 시리즈는 얼굴 크기·위치로 맞춘다
+   (얼굴 기준점 = 눈 가운데와 코끝의 중간점을 (73, 57)dp에, docs/icon-series.md 2절)
 3. 적응형 아이콘: 바탕 흰색(#FFFFFF) / 앞 그림 / 테마 아이콘용 단색(선의 진하기 → 불투명도)
    mipmap-{mdpi..xxxhdpi}/ic_launcher_foreground.png · ic_launcher_monochrome.png
 4. 원·둥근네모 가면 미리보기와 dp 눈금 그림
@@ -80,12 +81,12 @@ def monochrome(art):
     return m
 
 
-def place(img, size, fit_dp, dy_dp):
+def place(img, size, fit_dp, dy_dp, dx_dp=0.0):
     k = size / 108.0
     sc = fit_dp * k / max(img.size)
     a = img.resize((max(1, round(img.size[0] * sc)), max(1, round(img.size[1] * sc))), Image.LANCZOS)
     c = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    c.paste(a, ((size - a.size[0]) // 2, (size - a.size[1]) // 2 + round(dy_dp * k)), a)
+    c.paste(a, ((size - a.size[0]) // 2 + round(dx_dp * k), (size - a.size[1]) // 2 + round(dy_dp * k)), a)
     return c
 
 
@@ -124,7 +125,8 @@ def main():
     ap.add_argument("src")
     ap.add_argument("res", help="app/src/main/res")
     ap.add_argument("--fit", type=float, default=58.9, help="그림의 가장 긴 변 (dp, 108dp 판 기준) — Midas 58.9 (0.48)")
-    ap.add_argument("--dy", type=float, default=1.0, help="아래로 옮길 dp — 시리즈 기준 1")
+    ap.add_argument("--dx", type=float, default=1.28, help="오른쪽으로 옮길 dp — Midas 1.28 (얼굴 기준점을 (73, 57)dp에)")
+    ap.add_argument("--dy", type=float, default=3.71, help="아래로 옮길 dp — Midas 3.71")
     ap.add_argument("--preview")
     a = ap.parse_args()
     art = extract(a.src)
@@ -132,9 +134,9 @@ def main():
     for dens, size in DENSITIES.items():
         d = os.path.join(a.res, f"mipmap-{dens}")
         os.makedirs(d, exist_ok=True)
-        place(art, size, a.fit, a.dy).save(os.path.join(d, "ic_launcher_foreground.png"), optimize=True)
-        place(mono, size, a.fit, a.dy).save(os.path.join(d, "ic_launcher_monochrome.png"), optimize=True)
-    fg = place(art, 432, a.fit, a.dy)
+        place(art, size, a.fit, a.dy, a.dx).save(os.path.join(d, "ic_launcher_foreground.png"), optimize=True)
+        place(mono, size, a.fit, a.dy, a.dx).save(os.path.join(d, "ic_launcher_monochrome.png"), optimize=True)
+    fg = place(art, 432, a.fit, a.dy, a.dx)
     bb = fg.split()[3].getbbox()
     print("그림", art.size, "→ 108dp 판에서 x %.1f–%.1f dp, y %.1f–%.1f dp" % tuple(v / 4 for v in (bb[0], bb[2], bb[1], bb[3])))
     if a.preview:
