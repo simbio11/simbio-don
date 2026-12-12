@@ -1,16 +1,31 @@
 package com.simbio.don.app.widget
 
 import android.content.Context
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import com.simbio.don.app.UiPrefs
+import com.simbio.don.app.ui.DonPalette
+import com.simbio.don.app.ui.ThemeAccent
+import com.simbio.don.app.ui.ThemeBg
 import com.simbio.don.app.ui.ThemeMode
 import com.simbio.don.budget.GrassLevel
 
 /**
- * 위젯 색: 밝게·어둡게와 바탕 투명도(0 = 투명, 100 = 꽉 참).
+ * 위젯 색: 밝게·어둡게와 바탕 투명도(0 = 투명, 100 = 꽉 참), 앱에서 고른 바탕색·강조색 (0.50).
  * 투명하게 두면 배경화면이 비치므로, 어두운 배경화면이면 "어둡게"(밝은 글자)를 고른다.
  */
-data class WidgetStyle(val dark: Boolean, val opacity: Int = 100) {
-    val bg: Int get() = if (dark) 0xFF1C1A16.toInt() else 0xFFFFFDF8.toInt()
+data class WidgetStyle(
+    val dark: Boolean,
+    val opacity: Int = 100,
+    val tone: ThemeBg = ThemeBg.PARCHMENT,
+    val accent: ThemeAccent = ThemeAccent.GOLD,
+) {
+    private val p: DonPalette get() = DonPalette.of(dark, tone, accent)
+
+    /** [c]에 투명도 [alpha](0~255)를 씌운 ARGB */
+    private fun withAlpha(alpha: Int, c: Color): Int = (alpha shl 24) or (c.toArgb() and 0xFFFFFF)
+
+    val bg: Int get() = p.surface.toArgb()
 
     /** 내 캐릭터 위젯 바탕 (옅은 보라) */
     val buddyBg: Int get() = if (dark) 0xFF261D2B.toInt() else 0xFFF5EEF6.toInt()
@@ -20,20 +35,22 @@ data class WidgetStyle(val dark: Boolean, val opacity: Int = 100) {
     val clear: Boolean get() = opacity < 50
 
     /** 비치는 바탕에서 글자 둘레에 두르는 테두리 색 (글자와 반대 밝기) */
-    val halo: Int get() = if (dark) 0xE611100D.toInt() else 0xEBFFFDF8.toInt()
+    val halo: Int get() = if (dark) withAlpha(0xE6, p.bg) else withAlpha(0xEB, p.surface)
 
     /** 비치는 바탕에서 달력 칸 뒤에 까는 반투명 바탕 (밖의 날은 더 옅게) */
-    val scrim: Int get() = if (dark) 0xD91C1A16.toInt() else 0xD9FFFDF8.toInt()
-    val scrimFaint: Int get() = if (dark) 0x8C1C1A16.toInt() else 0x8CFFFDF8.toInt()
+    val scrim: Int get() = withAlpha(0xD9, p.surface)
+    val scrimFaint: Int get() = withAlpha(0x8C, p.surface)
 
     /** 비치는 바탕: 배경화면 위 흰 글자 + 그림자 (시스템 위젯처럼), 색은 밝은 쪽 */
     private val light: Boolean get() = dark || clear
 
-    val ink: Int get() = if (clear) 0xFFFFFFFF.toInt() else if (dark) 0xFFEFE9DC.toInt() else 0xFF1E1B16.toInt()
-    val inkSoft: Int get() = if (clear) 0xF2FFFFFF.toInt() else if (dark) 0xFFC8BFAD.toInt() else 0xFF4A4439.toInt()
-    val inkMuted: Int get() = if (clear) 0xE0FFFFFF.toInt() else if (dark) 0xFF9A917F.toInt() else 0xFF6B6356.toInt()
-    val inkFaint: Int get() = if (clear) 0xA6FFFFFF.toInt() else if (dark) 0xFF625B4F.toInt() else 0xFFB3AA99.toInt()
-    val real: Int get() = if (clear) 0xFFEBD08A.toInt() else if (dark) 0xFFD8B45C.toInt() else 0xFF8A6A1F.toInt()
+    val ink: Int get() = if (clear) 0xFFFFFFFF.toInt() else p.ink.toArgb()
+    val inkSoft: Int get() = if (clear) 0xF2FFFFFF.toInt() else p.inkSoft.toArgb()
+    val inkMuted: Int get() = if (clear) 0xE0FFFFFF.toInt() else p.inkMuted.toArgb()
+    val inkFaint: Int get() = if (clear) 0xA6FFFFFF.toInt() else p.inkFaint.toArgb()
+
+    /** 강조 (비치는 바탕에서는 어둡게 모드의 밝은 강조) */
+    val real: Int get() = if (clear) DonPalette.of(true, tone, accent).realDeep.toArgb() else p.real.toArgb()
     val expense: Int get() = if (clear) 0xFFFF9198.toInt() else if (dark) 0xFFE8766B.toInt() else 0xFFB3362C.toInt()
     val good: Int get() = if (clear) 0xFF6FE3A6.toInt() else if (dark) 0xFF8DBA6A.toInt() else 0xFF3F6B2A.toInt()
     val goodSurface: Int get() = if (dark) 0xFF1D2A17.toInt() else 0xFFEEF4E6.toInt()
@@ -42,7 +59,7 @@ data class WidgetStyle(val dark: Boolean, val opacity: Int = 100) {
     /** 달력 칸 바탕: 그날 잔디 색을 흐리게 (덜 쓸수록 조금 더 진한 초록, 넘긴 날은 옅은 빨강) */
     fun grassFaint(level: GrassLevel): Int = if (dark) {
         when (level) {
-            GrassLevel.EMPTY -> 0xFF2A2722.toInt()
+            GrassLevel.EMPTY -> p.track.toArgb()
             GrassLevel.OK -> 0xFF1B2E24.toInt()
             GrassLevel.LOW -> 0xFF1D3D2A.toInt()
             GrassLevel.NO_SPEND -> 0xFF1F4D31.toInt()
@@ -50,7 +67,7 @@ data class WidgetStyle(val dark: Boolean, val opacity: Int = 100) {
         }
     } else {
         when (level) {
-            GrassLevel.EMPTY -> 0xFFEFE9DC.toInt()
+            GrassLevel.EMPTY -> p.surfaceAlt.toArgb()
             GrassLevel.OK -> 0xFFEDF9EF.toInt()
             GrassLevel.LOW -> 0xFFDDF4E3.toInt()
             GrassLevel.NO_SPEND -> 0xFFC9EDD4.toInt()
@@ -91,7 +108,7 @@ data class WidgetStyle(val dark: Boolean, val opacity: Int = 100) {
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK -> true
             }
-            return WidgetStyle(dark, UiPrefs.widgetOpacity(context))
+            return WidgetStyle(dark, UiPrefs.widgetOpacity(context), UiPrefs.themeBg(context), UiPrefs.themeAccent(context))
         }
     }
 }

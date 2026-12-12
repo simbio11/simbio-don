@@ -650,7 +650,7 @@ class MainActivity : ComponentActivity() {
                         shape = RoundedCornerShape(14.dp),
                         containerColor = DonColors.Toast,
                         contentColor = Color.White,
-                        actionColor = Color(0xFFE8CC85),  // 짙은 스낵바 위 밝은 금
+                        actionColor = DonColors.ToastAction,  // 짙은 스낵바 위 밝은 강조색
                     )
                 }
             },
@@ -950,6 +950,8 @@ class MainActivity : ComponentActivity() {
         var fxAuto by remember { mutableStateOf(com.simbio.don.app.fx.FxRates.isAuto(this)) }
         var naverOn by remember { mutableStateOf(NaverShopping.isOn(this)) }
         var themeMode by remember { mutableStateOf(UiPrefs.themeMode(this)) }
+        var themeBg by remember { mutableStateOf(UiPrefs.themeBg(this)) }
+        var themeAccent by remember { mutableStateOf(UiPrefs.themeAccent(this)) }
         var effectsAlways by remember { mutableStateOf(UiPrefs.effectsAlways(this)) }
         var haptics by remember { mutableStateOf(UiPrefs.haptics(this)) }
         var widgetTheme by remember { mutableStateOf(UiPrefs.widgetTheme(this)) }
@@ -1025,6 +1027,20 @@ class MainActivity : ComponentActivity() {
                 onThemeMode = { m ->
                     UiPrefs.setThemeMode(this, m)
                     themeMode = m
+                    applyTheme()
+                    Widgets.refresh(this)
+                },
+                themeBg = themeBg,
+                onThemeBg = { b ->
+                    UiPrefs.setThemeBg(this, b)
+                    themeBg = b
+                    applyTheme()
+                    Widgets.refresh(this)
+                },
+                themeAccent = themeAccent,
+                onThemeAccent = { a ->
+                    UiPrefs.setThemeAccent(this, a)
+                    themeAccent = a
                     applyTheme()
                     Widgets.refresh(this)
                 },

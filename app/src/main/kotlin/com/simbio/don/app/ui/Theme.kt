@@ -33,8 +33,8 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.simbio.don.app.ui.kit.card
 
-/** 한 벌의 색 (밝게 · 어둡게) */
-class DonPalette(
+/** 한 벌의 색 (밝게 · 어둡게). 바탕색·강조색을 고르면 [of]로 만든다 */
+data class DonPalette(
     val dark: Boolean,
     val bg: Color,
     val surface: Color,
@@ -67,6 +67,9 @@ class DonPalette(
     val gameFill: Color = game,
     val goodFill: Color = good,
     val warnFill: Color = warn,
+    /** 스낵바 바탕과 그 위 버튼 글자 (짙은 바탕 위 밝은 강조색) */
+    val toast: Color = if (dark) Color(0xFF3A352D) else Color(0xFF1E1B16),
+    val toastAction: Color = Color(0xFFEBD08A),
 ) {
     companion object {
         /**
@@ -102,11 +105,87 @@ class DonPalette(
             // 어두운 화면의 금·보라·초록·빨강은 글자용으로 밝아서, 흰 글자를 올리는 버튼은 진하게
             realFill = Color(0xFF8A6A1F), gameFill = Color(0xFF6E3F80), goodFill = Color(0xFF3F6B2A), warnFill = Color(0xFFA8322A),
         )
+
+        /**
+         * 고른 바탕색·강조색의 색 벌 (0.50). 수입 파랑·지출 빨강·좋음 초록·게임 보라 같은 뜻 있는 색은 그대로 두고
+         * 바탕·카드·글자(바탕에서)와 강조(금 자리)만 바꾼다. 양피지 + 옛 금이면 [Light]·[Dark] 그대로.
+         */
+        fun of(dark: Boolean, bg: ThemeBg = ThemeBg.PARCHMENT, accent: ThemeAccent = ThemeAccent.GOLD): DonPalette {
+            val base = if (dark) Dark else Light
+            val t = if (dark) bg.dark else bg.light
+            val a = if (dark) accent.dark else accent.light
+            return base.copy(
+                bg = Color(t.bg), surface = Color(t.surface), surfaceAlt = Color(t.surfaceAlt), line = Color(t.line), track = Color(t.track),
+                ink = Color(t.ink), inkSoft = Color(t.inkSoft), inkMuted = Color(t.inkMuted), inkFaint = Color(t.inkFaint), onInk = Color(t.onInk),
+                real = Color(a.real), realDeep = Color(a.realDeep), realSurface = Color(a.realSurface), realFill = Color(a.realFill),
+                highlight = Color(a.highlight),
+                toast = Color(t.toast), toastAction = Color(accent.dark.realDeep),
+            )
+        }
     }
 }
 
 /** 화면 색 모드 (설정) */
 enum class ThemeMode(val label: String) { SYSTEM("폰 설정 따라"), LIGHT("밝게"), DARK("어둡게") }
+
+/** 바탕 한 벌 (ARGB): 화면 바탕·카드·입력칸·선·막대 바탕, 그 위 글자, 스낵바 바탕 */
+class Tone(
+    val bg: Long, val surface: Long, val surfaceAlt: Long, val line: Long, val track: Long,
+    val ink: Long, val inkSoft: Long, val inkMuted: Long, val inkFaint: Long, val onInk: Long, val toast: Long,
+)
+
+/** 강조 한 벌 (ARGB): 글자용 강조, 진한 강조, 옅은 강조 바탕, 흰 글자 버튼 바탕, 별·뱃지 */
+class Accent(val real: Long, val realDeep: Long, val realSurface: Long, val realFill: Long, val highlight: Long)
+
+/**
+ * 바탕색 (설정 › 화면, 0.50). 기본은 신화 시리즈 양피지. 밝게·어둡게 둘 다 있고, 어느 강조색과 섞어도 글자 대비 4.5:1이 넘는다
+ * (PaletteContrastTest). 보라 바탕은 게임(모의 지갑·집) 카드와 섞여 보여서 두지 않는다.
+ */
+enum class ThemeBg(val label: String, val light: Tone, val dark: Tone) {
+    PARCHMENT(
+        "양피지",
+        Tone(0xFFF4F0E6, 0xFFFFFDF8, 0xFFEFE9DC, 0xFFE2DACA, 0xFFEEE8DC, 0xFF1E1B16, 0xFF4A4439, 0xFF6B6356, 0xFFB3AA99, 0xFFFFFDF8, 0xFF1E1B16),
+        Tone(0xFF11100D, 0xFF1C1A16, 0xFF282520, 0xFF36322B, 0xFF2A2722, 0xFFEFE9DC, 0xFFC8BFAD, 0xFF9A917F, 0xFF625B4F, 0xFF1E1B16, 0xFF3A352D),
+    ),
+    PAPER(
+        "흰 종이",
+        Tone(0xFFF2F3F5, 0xFFFFFFFF, 0xFFECEEF1, 0xFFE0E3E7, 0xFFEAECEF, 0xFF191B1F, 0xFF41454C, 0xFF60656D, 0xFFABAFB6, 0xFFFFFFFF, 0xFF191B1F),
+        Tone(0xFF0F1012, 0xFF1B1C1F, 0xFF27292D, 0xFF35373C, 0xFF292A2E, 0xFFECEDEF, 0xFFC4C6CB, 0xFF979BA2, 0xFF5C6067, 0xFF191B1F, 0xFF3A3C41),
+    ),
+    SAND(
+        "모래",
+        Tone(0xFFF1EEE9, 0xFFFCFBF9, 0xFFEAE6E0, 0xFFDDD8D0, 0xFFE8E4DE, 0xFF1F1D1A, 0xFF46423D, 0xFF67625B, 0xFFAFA9A1, 0xFFFCFBF9, 0xFF1F1D1A),
+        Tone(0xFF121110, 0xFF1D1C1A, 0xFF292826, 0xFF373532, 0xFF2B2A27, 0xFFEEECE8, 0xFFC8C4BE, 0xFF9A958E, 0xFF605C56, 0xFF1F1D1A, 0xFF3B3936),
+    ),
+    SKY(
+        "하늘",
+        Tone(0xFFE8EFF7, 0xFFFAFCFF, 0xFFE0E9F3, 0xFFD2DDEA, 0xFFDEE7F1, 0xFF14202C, 0xFF3B4755, 0xFF586575, 0xFFA2AEBC, 0xFFFAFCFF, 0xFF14202C),
+        Tone(0xFF0B1117, 0xFF16202A, 0xFF212C37, 0xFF2E3A47, 0xFF25303B, 0xFFE7EEF5, 0xFFBEC9D5, 0xFF8E9CAB, 0xFF556271, 0xFF14202C, 0xFF33404D),
+    ),
+    FOREST(
+        "숲",
+        Tone(0xFFEAF1E8, 0xFFFBFDF9, 0xFFE2EBDF, 0xFFD4E1D1, 0xFFE0E9DD, 0xFF172119, 0xFF3D4A3F, 0xFF5B695D, 0xFFA5B2A6, 0xFFFBFDF9, 0xFF172119),
+        Tone(0xFF0C120D, 0xFF162018, 0xFF212B22, 0xFF2E3A2F, 0xFF252F26, 0xFFE7EEE7, 0xFFC0CBC1, 0xFF8F9C91, 0xFF566258, 0xFF172119, 0xFF333F34),
+    ),
+    BLOSSOM(
+        "벚꽃",
+        Tone(0xFFF7ECEE, 0xFFFFFBFB, 0xFFF1E3E6, 0xFFE8D5D9, 0xFFEFE1E4, 0xFF241A1C, 0xFF4C3F42, 0xFF6C5E61, 0xFFB8A8AC, 0xFFFFFBFB, 0xFF241A1C),
+        Tone(0xFF140E0F, 0xFF201819, 0xFF2C2325, 0xFF3B3033, 0xFF2F2628, 0xFFF2E8EA, 0xFFCEC0C3, 0xFFA08E92, 0xFF66575B, 0xFF241A1C, 0xFF42363A),
+    ),
+}
+
+/**
+ * 강조색 (설정 › 화면, 0.50): 현실 돈·고른 칩·큰 버튼의 색. 기본은 아이콘의 옛 금.
+ * 보라는 게임 색이라 두지 않는다 (현실 돈과 게임이 섞여 보이면 안 된다).
+ */
+enum class ThemeAccent(val label: String, val light: Accent, val dark: Accent) {
+    GOLD("옛 금", Accent(0xFF8A6A1F, 0xFF6B5016, 0xFFF6EDD6, 0xFF8A6A1F, 0xFFC9A227), Accent(0xFFD8B45C, 0xFFEBD08A, 0xFF2C2414, 0xFF8A6A1F, 0xFFE3BE4F)),
+    BLUE("파랑", Accent(0xFF1F5FBF, 0xFF184A94, 0xFFE5EEFA, 0xFF1F5FBF, 0xFFC9A227), Accent(0xFF7FAEF0, 0xFFAECBF6, 0xFF15233A, 0xFF2858A8, 0xFFE3BE4F)),
+    TEAL("청록", Accent(0xFF0E7178, 0xFF0A5960, 0xFFDFF1F1, 0xFF0E7178, 0xFFC9A227), Accent(0xFF5CC4CA, 0xFF96DCE0, 0xFF102B2D, 0xFF0E6A70, 0xFFE3BE4F)),
+    GREEN("초록", Accent(0xFF2E6B3F, 0xFF22522F, 0xFFE4F1E6, 0xFF2E6B3F, 0xFFC9A227), Accent(0xFF7CC48F, 0xFFA9DAB5, 0xFF152A1B, 0xFF2E6B3F, 0xFFE3BE4F)),
+    ROSE("장미", Accent(0xFFA8325A, 0xFF862746, 0xFFF9E4EB, 0xFFA8325A, 0xFFC9A227), Accent(0xFFF08EAE, 0xFFF5B6CB, 0xFF3A1823, 0xFFA23055, 0xFFE3BE4F)),
+    INK("먹", Accent(0xFF2B2926, 0xFF1C1B19, 0xFFE9E7E3, 0xFF2B2926, 0xFFC9A227), Accent(0xFFE6E2DA, 0xFFFFFFFF, 0xFF2E2C28, 0xFF4A4741, 0xFFE3BE4F)),
+}
 
 /**
  * 색. 양피지 바탕 위에 상아 카드를 올리는 화면 (어둡게 모드에서는 따뜻한 먹색 바탕 위 짙은 카드) — 신화 시리즈(Midas·Mneme·Helios) 공통 바탕.
@@ -182,7 +261,10 @@ object DonColors {
     }
 
     /** 스낵바 (두 모드 모두 짙은 바탕) */
-    val Toast: Color get() = if (palette.dark) Color(0xFF3A352D) else Color(0xFF1E1B16)
+    val Toast: Color get() = palette.toast
+
+    /** 짙은 스낵바 위 버튼 글자 (밝은 강조색) */
+    val ToastAction: Color get() = palette.toastAction
 }
 
 private fun Typography.tuned(): Typography {

@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.res.Configuration
 import android.provider.Settings
 import com.simbio.don.app.ui.DonPalette
+import com.simbio.don.app.ui.ThemeAccent
+import com.simbio.don.app.ui.ThemeBg
 import com.simbio.don.app.ui.ThemeMode
 
 /** 화면 설정 (이 폰에만): 밝게·어둡게, 화면 효과, 누를 때 진동 */
@@ -26,7 +28,19 @@ object UiPrefs {
         ThemeMode.DARK -> true
     }
 
-    fun palette(c: Context): DonPalette = if (dark(c)) DonPalette.Dark else DonPalette.Light
+    /** 바탕색 (0.50, 기본 양피지) */
+    fun themeBg(c: Context): ThemeBg =
+        prefs(c).getString("theme_bg", null)?.let { n -> ThemeBg.entries.firstOrNull { it.name == n } } ?: ThemeBg.PARCHMENT
+
+    fun setThemeBg(c: Context, b: ThemeBg) = prefs(c).edit().putString("theme_bg", b.name).apply()
+
+    /** 강조색 (0.50, 기본 옛 금) */
+    fun themeAccent(c: Context): ThemeAccent =
+        prefs(c).getString("theme_accent", null)?.let { n -> ThemeAccent.entries.firstOrNull { it.name == n } } ?: ThemeAccent.GOLD
+
+    fun setThemeAccent(c: Context, a: ThemeAccent) = prefs(c).edit().putString("theme_accent", a.name).apply()
+
+    fun palette(c: Context): DonPalette = DonPalette.of(dark(c), themeBg(c), themeAccent(c))
 
     /** 폰 설정에서 애니메이션을 껐는지 ("애니메이션 효과 제거"·개발자 옵션 배율 0) */
     fun systemAnimationsOff(c: Context): Boolean =

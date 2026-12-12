@@ -6,6 +6,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.selectable
 import com.simbio.don.app.ui.kit.BackBar
 import com.simbio.don.app.ui.kit.Badge
 import com.simbio.don.app.ui.kit.Divider
@@ -85,6 +87,10 @@ fun SettingsScreen(
     onPinWidget: ((com.simbio.don.app.widget.WidgetKind) -> Unit)? = null,
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     onThemeMode: (ThemeMode) -> Unit = {},
+    themeBg: ThemeBg = ThemeBg.PARCHMENT,
+    onThemeBg: (ThemeBg) -> Unit = {},
+    themeAccent: ThemeAccent = ThemeAccent.GOLD,
+    onThemeAccent: (ThemeAccent) -> Unit = {},
     animationsOff: Boolean = false,
     effectsAlways: Boolean = false,
     onEffectsAlways: (Boolean) -> Unit = {},
@@ -264,7 +270,40 @@ fun SettingsScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 ThemeMode.entries.forEach { m -> FilterChip(selected = themeMode == m, onClick = { onThemeMode(m) }, label = { Text(m.label) }) }
             }
-            Text("어둡게는 밤에 눈이 덜 부셔요. 위젯 색은 아래 위젯에서 따로 골라요.", fontSize = 12.sp, color = DonColors.InkMuted)
+            Text("어둡게는 밤에 눈이 덜 부셔요. 위젯의 밝게·어둡게는 아래 위젯에서 따로 골라요.", fontSize = 12.sp, color = DonColors.InkMuted)
+            // 0.50: 바탕색·강조색 고르기 (밝게·어둡게 둘 다 맞춰 둔 색)
+            Text("바탕색", fontSize = 15.sp, color = DonColors.Ink)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ThemeBg.entries.forEach { b ->
+                    val t = if (DonColors.dark) b.dark else b.light
+                    ColorChoice(b.label, themeBg == b, onClick = { onThemeBg(b) }) {
+                        // 바탕 위에 카드 한 장
+                        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(t.bg)).padding(10.dp)) {
+                            Box(
+                                Modifier.fillMaxSize().clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
+                                    .background(androidx.compose.ui.graphics.Color(t.surface)),
+                            )
+                        }
+                    }
+                }
+            }
+            Text("강조색", fontSize = 15.sp, color = DonColors.Ink)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ThemeAccent.entries.forEach { a ->
+                    val c = if (DonColors.dark) a.dark else a.light
+                    ColorChoice(a.label, themeAccent == a, onClick = { onThemeAccent(a) }) {
+                        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(c.realFill)), contentAlignment = Alignment.Center) {
+                            Text("₩", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color.White)
+                        }
+                    }
+                }
+            }
+            Text(
+                "기본은 양피지 + 옛 금 (Midas·Mneme·Helios 신화 시리즈 색). 고르면 바로 바뀌고 위젯도 같은 색으로 바뀌어요. " +
+                    "수입 파랑·지출 빨강·게임 보라 같은 뜻 있는 색은 그대로예요.",
+                fontSize = 12.sp,
+                color = DonColors.InkMuted,
+            )
             SubButton(onClick = onHomeCards, modifier = Modifier.fillMaxWidth()) { Text("홈 꾸미기 (카드 숨기기·차례 바꾸기)") }
             Divider(Modifier.padding(vertical = 4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -744,6 +783,31 @@ fun RuleEditScreen(rule: AppRule, onSave: (AppRule) -> Unit, onDelete: () -> Uni
     }
 }
 
+/** 바탕색·강조색 고르는 동그라미 하나 (고르면 테두리가 진해지고 안쪽이 조금 작아진다) */
+@Composable
+private fun ColorChoice(label: String, selected: Boolean, onClick: () -> Unit, swatch: @Composable () -> Unit) {
+    Column(
+        Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+            .selectable(selected = selected, onClick = onClick, role = androidx.compose.ui.semantics.Role.RadioButton)
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Box(
+            Modifier.size(46.dp)
+                .border(if (selected) 2.5.dp else 1.dp, if (selected) DonColors.Ink else DonColors.Line, CircleShape)
+                .padding(if (selected) 5.dp else 1.dp)
+                .clip(CircleShape),
+        ) { swatch() }
+        Text(
+            label,
+            fontSize = 12.sp,
+            color = if (selected) DonColors.Ink else DonColors.InkMuted,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+        )
+    }
+}
+
 /** 위젯 색·바탕 미리보기 (배경화면 위에 놓인 모습) */
 @Composable
 private fun WidgetPreview(theme: ThemeMode, opacity: Int) {
@@ -752,7 +816,8 @@ private fun WidgetPreview(theme: ThemeMode, opacity: Int) {
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
-    val st = com.simbio.don.app.widget.WidgetStyle(dark, opacity)
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val st = com.simbio.don.app.widget.WidgetStyle(dark, opacity, com.simbio.don.app.UiPrefs.themeBg(ctx), com.simbio.don.app.UiPrefs.themeAccent(ctx))
     val wallpaper = androidx.compose.ui.graphics.Brush.linearGradient(
         listOf(androidx.compose.ui.graphics.Color(0xFF3B4A7A), androidx.compose.ui.graphics.Color(0xFF9A6FB0), androidx.compose.ui.graphics.Color(0xFFE8B48A)),
     )

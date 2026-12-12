@@ -4,6 +4,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import com.simbio.don.app.ui.DonColors
 import com.simbio.don.app.ui.DonPalette
+import com.simbio.don.app.ui.ThemeAccent
+import com.simbio.don.app.ui.ThemeBg
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -44,6 +46,36 @@ class PaletteContrastTest {
             check(p, "초록 바탕 위 초록 글자", p.good, p.goodSurface)
             check(p, "회색 바탕 위 파란 글자 버튼", p.realDeep, p.surfaceAlt)
         }
+    }
+
+    @Test
+    fun `고를 수 있는 바탕색·강조색은 어떻게 섞어도 두 모드 모두 잘 읽힌다`() {
+        for (bg in ThemeBg.entries) for (accent in ThemeAccent.entries) for (dark in listOf(false, true)) {
+            val p = DonPalette.of(dark, bg, accent)
+            val w = "${bg.label}+${accent.label}"
+            check(p, "$w 강조 버튼", Color.White, p.realFill)
+            check(p, "$w 카드 위 강조 글자", p.real, p.surface)
+            check(p, "$w 보조 칸 위 진한 강조", p.realDeep, p.surfaceAlt)
+            check(p, "$w 옅은 강조 바탕 위 진한 강조", p.realDeep, p.realSurface)
+            check(p, "$w 고른 칩", p.onInk, p.ink)
+            check(p, "$w 카드 위 본문", p.ink, p.surface)
+            check(p, "$w 바탕 위 본문", p.ink, p.bg)
+            check(p, "$w 카드 위 흐린 글자", p.inkMuted, p.surface)
+            check(p, "$w 바탕 위 흐린 글자", p.inkMuted, p.bg)
+            check(p, "$w 보조 버튼", p.inkSoft, p.surfaceAlt)
+            check(p, "$w 꺼진 버튼", p.inkSoft, p.line)
+            check(p, "$w 카드 위 수입", p.income, p.surface)
+            check(p, "$w 카드 위 지출", p.expense, p.surface)
+            check(p, "$w 카드 위 초록", p.good, p.surface)
+            check(p, "$w 스낵바 버튼", p.toastAction, p.toast)
+            check(p, "$w 스낵바 글자", Color.White, p.toast)
+        }
+    }
+
+    @Test
+    fun `기본(양피지 + 옛 금)은 0_48 색 그대로`() {
+        assertEquals(DonPalette.Light, DonPalette.of(false))
+        assertEquals(DonPalette.Dark, DonPalette.of(true))
     }
 
     @Test
