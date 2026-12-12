@@ -323,7 +323,7 @@ class MainActivity : ComponentActivity() {
         listenerEnabled = NotificationManagerCompat.getEnabledListenerPackages(this).contains(packageName)
         vm.refreshClock()
         vm.pcOnResume()  // 앱을 열기만 해도 PC로 (켜 둔 때만)
-        com.simbio.don.app.ai.NotifJudge.trigger(this, wait = 3_000)  // 남은 애매한 알림은 AI가 (켜 둔 때만)
+        com.simbio.don.app.ai.NotifJudge.trigger(this, wait = 3_000)  // 남은 돈 알림은 AI가 한 번 더 (켜 둔 때만)
         // 폰 캘린더에서 일정을 고치고 돌아왔을 수 있다
         vm.refreshCalendar()
     }

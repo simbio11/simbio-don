@@ -180,6 +180,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // 나눠 냈거나 보낼 돈이면 이미 들어오거나 나간 돈과 정산 짝을
             if (draft.share != null || draft.owe) repo.autoMatch()
         } else {
+            // 사용자가 고친 기록은 AI가 다시 바꾸지 않는다
+            com.simbio.don.app.ai.NotifJudge.userDecided(getApplication(), listOf(existing.id))
             val n = repo.updateEntry(
                 existing.copy(
                     epochDay = draft.date.toEpochDay(),
@@ -502,7 +504,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ── 비서: 애매한 알림은 묻고 적기, 기억한 알림 ──
     val askItems = repo.askItems.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     fun answerAsk(item: com.simbio.don.app.data.ReviewItemEntity, g: com.simbio.don.app.data.AskGuess, remember: Boolean) =
-        viewModelScope.launch { repo.answerAsk(item.id, g, remember) }
+        viewModelScope.launch {
+            // 사용자가 답해 적은 기록은 AI가 다시 바꾸지 않는다
+            com.simbio.don.app.ai.NotifJudge.userDecided(getApplication(), repo.answerAsk(item.id, g, remember))
+        }
     val notifRules = repo.notifRules.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     fun forgetNotifRule(id: Long) = viewModelScope.launch { repo.forgetNotifRule(id) }
     fun setNotifRuleAuto(r: com.simbio.don.app.data.NotifRuleEntity, auto: Boolean) = viewModelScope.launch { repo.setNotifRuleAuto(r, auto) }
@@ -548,12 +553,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val moveQuestions = repo.moveQuestions(clock.value.toLocalDate()).flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     fun confirmMove(q: com.simbio.don.app.data.MoveQuestion, toAccountId: Long?, savings: Boolean) = viewModelScope.launch {
+        com.simbio.don.app.ai.NotifJudge.userDecided(getApplication(), listOf(q.out.id))
         repo.confirmMove(q.out.id, q.into?.id, toAccountId, savings)
     }
 
     fun dismissMove(q: com.simbio.don.app.data.MoveQuestion) = viewModelScope.launch { repo.dismissMove(q.out.id, q.into?.id) }
 
     fun chooseAccount(entryId: Long, accountId: Long, rememberApp: Boolean, done: (Int) -> Unit = {}) = viewModelScope.launch {
+        com.simbio.don.app.ai.NotifJudge.userDecided(getApplication(), listOf(entryId))
         done(repo.chooseAccount(entryId, accountId, rememberApp))
     }
 

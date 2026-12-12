@@ -17,6 +17,7 @@ import com.simbio.don.budget.EntryType
 import com.simbio.don.budget.FixedExpense
 import com.simbio.don.notify.AppRule
 import com.simbio.don.notify.RawNotification
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -116,7 +117,7 @@ class NotifJudgeTest {
         val e = db.dao().allEntriesNow().single()
         assertTrue(e.acctGuess)
         val mine = repo.saveAccount(AccountEntity(name = "동네금고 통장", type = AccountType.BANK.name, opening = 0, sortOrder = 2), today = LocalDate.of(2026, 11, 25))
-        answer = ok("""{"account":"동네금고 통장","sure":true,"why":"알림 앱이 동네 금고예요"}""")
+        answer = ok("""{"kind":"SPEND","from_account":"동네금고 통장","to_account":"","balance_account":"","category":"","sure":true,"why":"알림 앱이 동네 금고예요"}""")
         assertEquals(1, NotifJudge.run(ctx, repo, now))
         val fixed = db.dao().entryNow(e.id)!!
         assertEquals(mine, fixed.accountId)
@@ -124,6 +125,76 @@ class NotifJudgeTest {
         assertEquals(other, db.dao().accountsNow().single { it.id == mine }.packageName)
         repo.handleNotification(RawNotification(other, "우리동네 금고", "체크카드 결제 3,000원 문구점", LocalDateTime.of(2026, 12, 7, 13, 0)))
         assertEquals(mine, db.dao().allEntriesNow().single { it.amount == 3_000L }.accountId)
+    }
+
+    // ── 0.49: 앱이 바로 적은 돈 알림도 AI가 한 번 더 ──
+
+    @Test
+    fun `지출과 수입으로 따로 적힌 내 계좌끼리 이체 - AI가 한 건의 이체로 고치고 기억, 이름·원문은 안 보냄`() = runTest {
+        repo.setAskFirst(false)
+        repo.handleNotification(RawNotification(other, "우리동네 금고", "출금 150,000원 홍길동", LocalDateTime.of(2026, 12, 7, 14, 0)))
+        repo.handleNotification(RawNotification(toss, "입금", "입금 150,000원 홍길동", LocalDateTime.of(2026, 12, 7, 14, 3)))
+        // 앱 규칙만으로는 남에게 보낸 돈 + 남이 보낸 돈 (내 이름이 아니라서)
+        assertEquals(setOf(EntryType.SPEND.name, EntryType.INCOME.name), db.dao().allEntriesNow().map { it.type }.toSet())
+
+        answer = ok("""{"kind":"TRANSFER","from_account":"하나은행 생활비","to_account":"토스뱅크","balance_account":"","category":"","sure":true,"why":"같은 금액이 내 토스뱅크로 들어왔어요"}""")
+        assertEquals(1, NotifJudge.run(ctx, repo, now))
+        val req = sent.single().user
+        assertFalse(req, req.contains("홍길동"))
+        assertFalse(req, req.contains("출금 150,000원"))
+        assertTrue(req, req.contains("사람: 다른 사람"))
+        assertTrue(req, req.contains("\"recorded\""))
+        assertTrue(req, req.contains("출금"))
+
+        val e = db.dao().allEntriesNow().single()
+        assertEquals(EntryType.TRANSFER.name, e.type)
+        assertEquals(hanaAcc, e.accountId)
+        assertEquals(tossAcc, e.toAccountId)
+        assertEquals(3, e.moveState)
+        assertTrue(NotifJudge.log(ctx).first(), NotifJudge.log(ctx).first().contains("이체"))
+
+        // 기억했으니 같은 모양 알림은 다음부터 AI 없이 이체로
+        repo.handleNotification(RawNotification(other, "우리동네 금고", "출금 50,000원 홍길동", LocalDateTime.of(2026, 12, 7, 14, 30)))
+        val next = db.dao().allEntriesNow().single { it.amount == 50_000L }
+        assertEquals(EntryType.TRANSFER.name, next.type)
+        assertEquals(tossAcc, next.toAccountId)
+        assertEquals(0, NotifJudge.run(ctx, repo, now))
+        assertEquals(1, sent.size)
+    }
+
+    @Test
+    fun `알림의 잔액은 AI가 고른 통장과 견주고, 잔액 숫자는 AI에 안 보냄`() = runTest {
+        repo.setAskFirst(false)
+        repo.handleNotification(RawNotification(toss, "하나은행", "체크카드 결제 12,000원 김밥천국 잔액 488,000원", LocalDateTime.of(2026, 12, 7, 12, 0)))
+        answer = ok("""{"kind":"SPEND","from_account":"하나은행 생활비","to_account":"","balance_account":"하나은행 생활비","category":"FOOD","sure":true,"why":"하나은행 체크카드 결제"}""")
+        NotifJudge.run(ctx, repo, now)
+        val req = sent.single().user
+        assertFalse(req, req.contains("488"))
+        assertTrue(req, req.contains("\"balance_in_notification\":true"))
+
+        val e = db.dao().allEntriesNow().single()
+        assertEquals(hanaAcc, e.accountId)
+        assertEquals("FOOD", e.category)
+        val gaps = db.dao().balanceGaps().first()
+        assertEquals(listOf(hanaAcc), gaps.map { it.accountId })
+        assertEquals(488_000L, gaps.single().real)
+    }
+
+    @Test
+    fun `사용자가 고치거나 답한 기록, AI가 헷갈린다고 한 기록은 그대로 - 다시 묻지도 않음`() = runTest {
+        repo.setAskFirst(false)
+        repo.handleNotification(RawNotification(other, "우리동네 금고", "체크카드 결제 8,000원 김밥천국", LocalDateTime.of(2026, 12, 7, 12, 0)))
+        repo.handleNotification(RawNotification(other, "우리동네 금고", "체크카드 결제 5,000원 GS25 역삼점", LocalDateTime.of(2026, 12, 7, 12, 30)))
+        val mine = db.dao().allEntriesNow().single { it.amount == 8_000L }
+        NotifJudge.userDecided(ctx, listOf(mine.id))
+        answer = ok("""{"kind":"TRANSFER","from_account":"하나은행 생활비","to_account":"토스뱅크","balance_account":"","category":"","sure":false,"why":"모르겠어요"}""")
+        assertEquals(0, NotifJudge.run(ctx, repo, now))
+        // 사용자가 정한 것은 보내지 않고, 헷갈린 것은 그대로
+        assertEquals(1, sent.size)
+        assertTrue(sent.single().user, sent.single().user.contains("GS25"))
+        assertTrue(db.dao().allEntriesNow().all { it.type == EntryType.SPEND.name })
+        assertEquals(0, NotifJudge.run(ctx, repo, now))
+        assertEquals(1, sent.size)
     }
 
     @Test

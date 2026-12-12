@@ -5,11 +5,11 @@ import com.simbio.don.app.data.AccountEntity
 import com.simbio.don.app.data.AskGuess
 import com.simbio.don.app.data.AskKind
 import com.simbio.don.app.data.DonRepository
-import com.simbio.don.app.data.EntryEntity
 import com.simbio.don.app.data.ReviewItemEntity
 import com.simbio.don.app.data.toParsed
 import com.simbio.don.budget.Category
 import com.simbio.don.budget.EntryType
+import com.simbio.don.notify.InstitutionKind
 import com.simbio.don.notify.Institutions
 import com.simbio.don.notify.ParsedPayment
 import com.simbio.don.notify.RuleAction
@@ -25,29 +25,32 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
-import java.time.Instant
 import java.time.LocalDateTime
-import java.time.ZoneId
 
 /**
- * 애매한 알림을 앱 안 AI가 정한다 (0.43, 켤 때만 · 내 AI 키로).
+ * 돈 알림을 앱 안 AI가 한 번 더 본다 (0.43 애매한 알림 → 0.49 **모든 돈 알림**, 내 AI 키로 · 끌 수 있음).
  *
- * 앱 규칙으로 못 정한 것만: 비서가 물어보는 알림, 통장을 짐작해 적은 알림 기록.
- * AI가 확실하다고 하면 그대로 적고 **기억한다** (같은 앱의 같은 모양 알림은 다음부터 AI 없이 같은 답 — 비서 답·고친 것과 같은 곳).
- * 확실하지 않으면 짐작만 바꿔 두고 사용자가 누르게 한다.
+ * 1. 비서가 물어보는 알림: AI가 확실하면 그대로 적고 기억, 아니면 짐작만 바꿔 두고 사용자가 누르게.
+ * 2. 앱이 바로 적은 알림 기록 (지출·수입·이체, 0.49): 앱이 적은 것과 폰 안에서 읽은 칸을 보이고
+ *    "이체인지 지출인지, 어느 내 계좌에서 나가 어디로 갔는지, 알림의 잔액이 어느 계좌 것인지, 분류"를 다시 정하게 한다.
+ *    AI가 확실하다고 하고 앱과 다르면 고치고(다른 쪽 알림이 따로 적혔으면 한 건으로), 잔액은 그 계좌와 견준다.
+ *    고친 것은 사용자가 고친 것과 같은 길로 **기억** — 같은 앱의 같은 모양 알림은 다음부터 AI 없이 그대로 적힌다.
+ *    내 분류 규칙·기억한 답으로 적힌 알림은 다시 묻지 않는다.
  *
- * 보내는 것: 앱 이름, 들어옴·나감, 금액, 시각, 상대(가게 이름 · 사람이면 이름 대신 "사람"/"나" · 은행·증권사 이름),
- *           알림에 보인 금융사 이름, 앱의 짐작, 내 자산 이름·종류.
- * 보내지 않는 것: 알림 원문, 사람 이름, 계좌·카드 끝자리, 메모, 잔액.
+ * 보내는 것: 앱 이름·종류, 들어옴·나감, 금액, 시각, 앱이 읽은 종류, 상대(가게 이름 · 사람이면 이름 대신 "나"/"다른 사람" · 은행·증권사 이름),
+ *           받는 은행·결제대행·결제 수단 은행·카드사·할부, 알림에 보인 '돈 말'(정해 둔 낱말 목록 중 보인 것만), 잔액이 있었는지(숫자는 안 보냄),
+ *           앱이 적은 것, 내 자산 이름·종류.
+ * 보내지 않는 것: 알림 원문, 사람 이름, 계좌·카드 끝자리, 메모, 잔액 숫자.
  */
 object NotifJudge {
     private const val PREFS = "ai_judge"
-    private const val MAX_PER_RUN = 6
+    private const val MAX_PER_RUN = 8
     private const val LOG_MAX = 30
 
     private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun on(c: Context): Boolean = prefs(c).getBoolean("on", false)
+    /** 0.49부터 기본으로 켬 (돈 알림마다 AI가 한 번 더 — 비오님 요청). 키가 있어야 돈다 */
+    fun on(c: Context): Boolean = prefs(c).getBoolean("on", true)
 
     fun setOn(c: Context, on: Boolean) = prefs(c).edit().putBoolean("on", on).apply()
 
@@ -65,11 +68,29 @@ object NotifJudge {
         prefs(c).edit().putString("log", JSONArray(next).toString()).apply()
     }
 
-    private fun judged(c: Context): Set<String> = prefs(c).getStringSet("judged", emptySet()).orEmpty()
+    private fun judged(c: Context): Set<String> = judgedList(c).toSet()
+
+    /** 본 것 (오래된 것부터 — 1000개 넘으면 오래된 것부터 잊는다). 0.48까지는 순서 없는 묶음("judged") */
+    private fun judgedList(c: Context): List<String> {
+        val s = prefs(c).getString("judged_list", null) ?: return prefs(c).getStringSet("judged", emptySet()).orEmpty().toList()
+        return runCatching { JSONArray(s).let { a -> (0 until a.length()).map { a.getString(it) } } }.getOrDefault(emptyList())
+    }
 
     private fun markJudged(c: Context, key: String) {
-        val next = (judged(c) + key).toList().takeLast(400).toSet()
-        prefs(c).edit().putStringSet("judged", next).apply()
+        markAll(c, listOf(key))
+    }
+
+    private fun markAll(c: Context, keys: List<String>) {
+        if (keys.isEmpty()) return
+        synchronized(this) {
+            val next = (judgedList(c) - keys.toSet() + keys).takeLast(1000)
+            prefs(c).edit().putString("judged_list", JSONArray(next).toString()).apply()
+        }
+    }
+
+    /** 사용자가 답하거나 고친 기록 — AI가 다시 보지 않는다 */
+    fun userDecided(c: Context, entryIds: List<Long>) {
+        markAll(c.applicationContext, entryIds.map { "r:$it" })
     }
 
     // ── 언제 ──
@@ -109,28 +130,40 @@ object NotifJudge {
             markJudged(c, key)
             if (applyQuestion(c, repo, q, r, accounts, apps)) decided++
         }
-        for (e in repo.guessedAccountEntries(now.toLocalDate())) {
+        // 0.49: 앱이 바로 적은 돈 알림 — 하나씩 AI가 다시 보고, 확실하게 다르면 고치고 기억한다
+        for (v in repo.aiReviewCandidates(now)) {
             if (tried >= MAX_PER_RUN) break
-            val key = "e:${e.id}"
-            if (key in done) continue
+            val e = v.entry
+            val key = "r:${e.id}"
+            if (key in done || "e:${e.id}" in done) continue
+            // 그 사이 다른 기록에 합쳐졌거나 고쳐졌으면 건너뛴다
+            if (repo.entryNow(e.id) != e) continue
             tried++
-            val p = e.toPayment()
-            val r = ask(c, accountQuestion(e, p, repo, accounts, apps)) ?: return@withLock decided
+            val r = ask(c, review(v, repo, accounts, apps)) ?: return@withLock decided
             markJudged(c, key)
-            val acc = r.optString("account").let { n -> find(accounts, n) }
-            if (r.optBoolean("sure") && acc != null) {
-                val learned = repo.settleAccount(e.id, acc.id)
-                addLog(c, line(now, apps[e.packageName], e.amount, e.label) + " → ${acc.name}" + (learned?.let { " · ${it.what}" } ?: ""))
-                decided++
+            if (!r.optBoolean("sure")) continue
+            val kind = AskKind.entries.firstOrNull { it.name == r.optString("kind") && it != AskKind.SETTLE } ?: continue
+            val fix = DonRepository.AiFix(
+                kind,
+                from = find(accounts, r.optString("from_account"))?.id,
+                to = find(accounts, r.optString("to_account"))?.id,
+                balanceAccount = find(accounts, r.optString("balance_account"))?.id,
+                category = r.optString("category").takeIf { id -> id.isNotBlank() && Category.entries.any { it.name == id } },
+            )
+            val res = repo.aiFixEntry(e, fix) ?: continue
+            if (kind == AskKind.IGNORE || kind == AskKind.REFUND && repo.kindOf(e) != AskKind.REFUND) {
+                addLog(c, line(now, apps[e.packageName], e.amount, shown(v)) + " · AI: ${kind.label} 같아요 — 그대로 뒀어요, 확인해 주세요")
             }
+            if (res.changes.isEmpty()) continue
+            addLog(c, line(now, apps[e.packageName], e.amount, shown(v)) + " → " + res.changes.joinToString(" · ") + (res.learned?.let { " · ${it.what}" } ?: ""))
+            decided++
         }
         decided
     }
 
-    private fun EntryEntity.toPayment() = ParsedPayment(
-        packageName.orEmpty(), if (type == EntryType.INCOME.name) RuleAction.INCOME else RuleAction.SPEND, amount, label,
-        Instant.ofEpochSecond(postedAtEpochSecond ?: 0).atZone(ZoneId.systemDefault()).toLocalDateTime(), rawText.orEmpty(), nameUnknown,
-    )
+    /** 기록에 보일 이름 (사람 이름은 "사람") */
+    private fun shown(v: DonRepository.AiView): String =
+        v.p.label.takeIf { !SelfTransfer.PERSON.matches(it.removeSuffix("님").trim()) || !SelfTransfer.looksPerson(v.p) } ?: "사람"
 
     private fun line(now: LocalDateTime, app: String?, amount: Long, label: String) =
         "${now.monthValue}/${now.dayOfMonth} ${"%02d:%02d".format(now.hour, now.minute)} · ${app ?: "알림"} ${"%,d".format(amount)}원 '${label.take(12)}'"
@@ -188,12 +221,6 @@ object NotifJudge {
         "additionalProperties" to false,
     )
 
-    private val ACCOUNT_SCHEMA = mapOf(
-        "type" to "object",
-        "properties" to mapOf("account" to mapOf("type" to "string"), "sure" to mapOf("type" to "boolean"), "why" to mapOf("type" to "string")),
-        "required" to listOf("account", "sure", "why"),
-        "additionalProperties" to false,
-    )
 
     suspend fun question(q: ReviewItemEntity, p: ParsedPayment, repo: DonRepository, accounts: List<AccountEntity>, apps: Map<String, String>): AiRequest {
         val names = accounts.associate { it.id to it.name }
@@ -204,15 +231,90 @@ object NotifJudge {
         return AiRequest(SYSTEM, o.toString(), QUESTION_SCHEMA, maxTokens = 1_500, quick = true)
     }
 
-    suspend fun accountQuestion(e: EntryEntity, p: ParsedPayment, repo: DonRepository, accounts: List<AccountEntity>, apps: Map<String, String>): AiRequest {
+    // ── 0.49: 앱이 적은 돈 알림 다시 보기 ──
+
+    /** 알림 글에서 찾아 보낼 '돈 말' (이 목록에 있는 낱말만 — 알림 원문·이름은 안 보낸다) */
+    val MONEY_WORDS = listOf(
+        "출금", "입금", "이체", "송금", "자동이체", "타행", "오픈뱅킹", "펌뱅킹", "결제", "승인", "간편결제", "체크", "신용", "일시불", "할부",
+        "취소", "환불", "카드대금", "결제대금", "카드값", "충전", "머니", "포인트", "적금", "예금", "저축", "만기", "해지", "이자", "급여", "월급",
+        "상여", "캐시백", "환급", "현금", "ATM", "인출", "CMA", "증권", "주식", "펀드", "대출", "상환", "보험", "관리비", "공과금", "통신",
+        "월세", "해외", "외화", "환전", "내계좌", "내 계좌", "모임통장", "정산", "더치페이", "용돈", "회비", "예약", "실패",
+    )
+
+    private fun kindName(k: InstitutionKind?): String = when (k) {
+        InstitutionKind.BANK -> "은행"
+        InstitutionKind.CARD -> "카드사"
+        InstitutionKind.PAY -> "페이"
+        InstitutionKind.INVEST -> "증권사"
+        else -> "문자·기타"
+    }
+
+    private val REVIEW_SYSTEM = """
+        너는 가계부 앱 "Midas"가 은행·카드·페이·증권 앱 알림을 적은 뒤 한 번 더 확인하는 검토기야.
+        알림 원문은 없고, 폰 안에서 읽은 칸과 앱이 적은 것(recorded)만 있어. 이 돈이 무엇인지, 어느 내 계좌(카드)에서 나가 어디로 갔는지,
+        알림의 잔액이 어느 내 계좌 것인지 정해.
+        kind: SPEND 지출(가게·남에게 쓴 돈), FIXED 고정 지출, INCOME 수입(남이 보낸 돈·이자), SALARY 월급, TRANSFER 내 계좌끼리 옮긴 돈,
+        SAVINGS 적금·저축으로 옮김, CARD_BILL 카드값, CASH 현금 뽑기, CHARGE 페이·머니 충전, REFUND 환불, IGNORE 돈이 안 움직인 알림.
+        - direction이 나감이면 SPEND·FIXED·TRANSFER·SAVINGS·CARD_BILL·CASH·CHARGE 중에서, 들어옴이면 INCOME·SALARY·TRANSFER·REFUND 중에서 골라.
+        - 상대가 "금융사: ○○"(은행·증권사 이름만)이거나 "사람: 나(예금주)"이면 내 계좌끼리(TRANSFER). 증권사로 옮긴 돈도 TRANSFER.
+          "사람: 다른 사람"이면 나감은 SPEND, 들어옴은 INCOME.
+        - 가게·결제대행(payment_gateway)·카드사 결제면 SPEND. 카드사로 나간 "카드대금·결제대금"은 CARD_BILL, ATM·현금 인출은 CASH, 페이·머니 충전은 CHARGE.
+        - from_account·to_account·balance_account는 반드시 accounts의 name 중에서 그대로 골라. 모르면 "".
+          나간 돈이면 from_account가 돈이 빠진 내 계좌(보통 이 알림 앱의 계좌, paid_with에 은행·카드가 보이면 그쪽), 들어온 돈이면 to_account가 돈이 들어온 내 계좌.
+          내 계좌끼리면 반대쪽(counter_bank·상대 금융사)의 내 계좌도 골라. 지출이면 to_account는 "".
+        - balance_account: balance_in_notification이 true면 그 잔액이 어느 내 은행·현금 계좌 것인지 (보통 돈이 빠지거나 들어온 계좌, 신용카드면 ""). false면 "".
+        - category: SPEND·FIXED면 지출 분류 id (FOOD, CAFE, DELIVERY, TRANSPORT, SHOPPING, LIVING, HEALTH, CULTURE, EVENT, EDUCATION, BILLS, ETC),
+          INCOME이면 수입 분류 id (SIDE_INCOME, ALLOWANCE, INTEREST, OTHER_INCOME), 아니면 "". 모르면 recorded 값 그대로.
+        - recorded가 맞으면 같은 값을 그대로 돌려줘. sure는 칸들만 보고 분명할 때만 true — 헷갈리면 false (그러면 앱이 적은 대로 둔다).
+        - why는 한국어 한 문장.
+    """.trimIndent()
+
+    private val REVIEW_SCHEMA = mapOf(
+        "type" to "object",
+        "properties" to mapOf(
+            "kind" to mapOf("type" to "string", "enum" to AskKind.entries.filter { it != AskKind.SETTLE }.map { it.name }),
+            "from_account" to mapOf("type" to "string"),
+            "to_account" to mapOf("type" to "string"),
+            "balance_account" to mapOf("type" to "string"),
+            "category" to mapOf("type" to "string"),
+            "sure" to mapOf("type" to "boolean"),
+            "why" to mapOf("type" to "string"),
+        ),
+        "required" to listOf("kind", "from_account", "to_account", "balance_account", "category", "sure", "why"),
+        "additionalProperties" to false,
+    )
+
+    /** 앱이 적은 돈 알림 한 건을 AI에 보일 모양 (원문·사람 이름·끝자리·잔액 숫자는 빼고) */
+    suspend fun review(v: DonRepository.AiView, repo: DonRepository, accounts: List<AccountEntity>, apps: Map<String, String>): AiRequest {
         val names = accounts.associate { it.id to it.name }
-        val o = base(p, counterparty(p, repo), apps)
-            .put("kind", e.type)
-            .put("app_guessed_account", e.accountId?.let(names::get) ?: "")
+        val r = v.reading
+        val e = v.entry
+        val kind = repo.kindOf(e)
+        val transfer = e.type == EntryType.TRANSFER.name
+        val income = r.income ?: (e.type == EntryType.INCOME.name)
+        val words = MONEY_WORDS.filter { it in v.p.rawText }.distinct()
+        val recorded = JSONObject()
+            .put("kind", kind.name)
+            .put("from_account", (if (transfer || !income) e.accountId else null)?.let(names::get) ?: "")
+            .put("to_account", (if (transfer) e.toAccountId else if (income) e.accountId else null)?.let(names::get) ?: "")
+            .put("category", if (transfer) "" else e.category)
+        val o = base(v.p, counterparty(v.p, repo), apps)
+            .put("direction", if (income) "들어옴" else "나감")
+            .put("app_kind", kindName(r.sourceKind))
+            .put("app_read_as", r.kind.label)
+            .put("money_words", JSONArray(words))
+            .put("balance_in_notification", r.balanceAfter != null)
+            .apply {
+                r.counterBank?.let { put("counter_bank", it) }
+                r.gateway?.let { put("payment_gateway", it) }
+                if (r.paidWith.isNotEmpty()) put("paid_with", JSONArray(r.paidWith.take(4)))
+                r.creditCard?.let { put("credit_card_company", it) }
+                r.installmentMonths?.let { put("installment_months", it) }
+                r.foreign?.let { put("foreign_currency", it.substringBefore(' ')) }
+            }
+            .put("recorded", recorded)
             .put("accounts", accountsJson(accounts, apps))
-        val system = SYSTEM.lines().first() + "\n이 돈이 어느 내 계좌(카드)에서 나갔거나 들어왔는지만 골라. account는 accounts의 name 그대로, 모르면 \"\". " +
-            "알림 앱의 계좌·알림에 보인 금융사 이름을 먼저 봐. sure는 분명할 때만 true. why는 한국어 한 문장."
-        return AiRequest(system, o.toString(), ACCOUNT_SCHEMA, maxTokens = 800, quick = true)
+        return AiRequest(REVIEW_SYSTEM, o.toString(), REVIEW_SCHEMA, maxTokens = 1_500, quick = true)
     }
 
     private fun find(accounts: List<AccountEntity>, name: String?): AccountEntity? {

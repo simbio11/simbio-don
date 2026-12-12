@@ -2575,7 +2575,9 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
 
     val learnedCount: Flow<Int> = dao.categoryRules().map { it.size }
 
-    suspend fun deleteEntry(e: EntryEntity) = locked {
+    suspend fun deleteEntry(e: EntryEntity) = locked { deleteEntryLocked(e) }
+
+    private suspend fun deleteEntryLocked(e: EntryEntity) {
         dao.deleteEntry(e)
         releaseReceipts(e.id)
         // 이 기록으로 "썼어요"였던 계획은 다시 안 쓴 계획으로 (계획 금액이 사라지지도, 두 번 세지도 않게)
@@ -3132,11 +3134,20 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
 
     /** 알림의 잔액 [real]과 그 앱 자산(통장·현금)의 앱 잔액이 다르면 남겨 둔다 (같으면 지움) */
     private suspend fun checkBalanceLocked(pkg: String, real: Long, at: LocalDateTime) {
-        val all = dao.accountsNow()
-        val bankLike = { a: AccountEntity -> !a.hidden && enumOr(a.type, AccountType.ETC).let { t -> t == AccountType.BANK || t == AccountType.CASH } }
-        val account = all.firstOrNull { it.packageName == pkg && bankLike(it) }
-            ?: institutionAccount(appInstitution(pkg), all.filter(bankLike))
-            ?: return
+        val account = balanceAccountOf(pkg, dao.accountsNow()) ?: return
+        checkBalanceOfLocked(account, real, at)
+    }
+
+    /** 잔액을 견줄 수 있는 자산 (통장·현금) */
+    private fun balanceLike(a: AccountEntity): Boolean =
+        !a.hidden && enumOr(a.type, AccountType.ETC).let { t -> t == AccountType.BANK || t == AccountType.CASH }
+
+    /** 알림 앱 [pkg]의 잔액이 어느 자산 것인지 (앱과 이은 통장 → 그 금융사 이름의 통장) */
+    private fun balanceAccountOf(pkg: String, all: List<AccountEntity>): AccountEntity? =
+        all.firstOrNull { it.packageName == pkg && balanceLike(it) } ?: institutionAccount(appInstitution(pkg), all.filter { balanceLike(it) })
+
+    /** 알림의 잔액 [real]과 자산 [account]의 앱 잔액 견주기 (다르면 남기고, 같으면 지움) */
+    private suspend fun checkBalanceOfLocked(account: AccountEntity, real: Long, at: LocalDateTime) {
         // 늦게 읽은 옛 알림이면 그 뒤 기록까지 센 잔액과 견주게 되니 건너뛴다
         val sec = at.epochSecond()
         val later = dao.entriesBetweenNow(at.toLocalDate().toEpochDay(), Long.MAX_VALUE / 2).any { e ->
@@ -3484,8 +3495,9 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
     /**
      * 비서의 질문에 답한다: [g]대로 적고 확인함에서 지운다. [remember]면 같은 앱의 같은 모양 알림은 다음부터 묻지 않고 그대로.
      */
-    suspend fun answerAsk(itemId: Long, g: AskGuess, remember: Boolean) = locked {
-        val item = dao.reviewItemsNow().firstOrNull { it.id == itemId } ?: return@locked
+    suspend fun answerAsk(itemId: Long, g: AskGuess, remember: Boolean): List<Long> = locked {
+        val item = dao.reviewItemsNow().firstOrNull { it.id == itemId } ?: return@locked emptyList()
+        val lastId = dao.maxEntryId() ?: 0L
         val p = item.toParsed()
         val paired = item.rawText.contains(AskGuess.PAIR_SEP) && AskGuess.decode(item.guess)?.kind == AskKind.TRANSFER && g.kind == AskKind.TRANSFER
         applyAskLocked(p, g, paired)
@@ -3494,6 +3506,8 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
         if (g.kind == AskKind.TRANSFER) whoOf(p.label)?.let { if (com.simbio.don.notify.SelfTransfer.PERSON.matches(it) && '*' !in it) learnOwnerLocked(it) }
         // 정산은 그때 그 기록에만 맞는 답이라 기억하지 않는다
         if (remember && item.pattern.isNotBlank() && g.kind != AskKind.SETTLE) rememberLocked(item, g.copy(why = "").encode())
+        // 이 답으로 새로 적은 기록 (AI가 다시 바꾸지 않게)
+        ((lastId + 1)..(dao.maxEntryId() ?: 0L)).toList()
     }
 
     /** 금액이 비슷한지 (기억한 금액별 답을 쓸 때): 1천 원 또는 1% 안 */
@@ -3552,6 +3566,259 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
 
     /** 내 이름 (예금주)으로 보이는지 — AI에 이름 대신 "나"로만 보낼 때 */
     suspend fun looksMine(p: ParsedPayment): Boolean = SelfTransfer.looksSelf(p, dao.settingsNow()?.ownerName)
+
+    // ── 0.49: 돈 알림마다 앱 AI가 한 번 더 ([com.simbio.don.app.ai.NotifJudge]) ──────────
+
+    /** AI가 다시 볼 알림 기록 한 건: 저장해 둔 알림 글을 폰 안에서 다시 읽은 것 ([p]·[reading]) */
+    data class AiView(val entry: EntryEntity, val p: ParsedPayment, val reading: com.simbio.don.notify.NotificationReading)
+
+    /** AI가 고른 답 (자산은 id). [balanceAccount]: 알림에 온 잔액이 어느 자산 것인지 */
+    data class AiFix(val kind: AskKind, val from: Long?, val to: Long?, val balanceAccount: Long?, val category: String?)
+
+    /** AI 확인으로 바뀐 것 (사람이 읽을 말 — 비었으면 앱이 적은 그대로) */
+    data class AiFixed(val changes: List<String>, val learned: Learned?)
+
+    private val aiReviewTypes = setOf(EntryType.SPEND.name, EntryType.INCOME.name, EntryType.TRANSFER.name)
+
+    /**
+     * AI가 한 번 더 볼 알림 기록 (최근 [hours]시간, 오래된 것부터): 알림에서 온 지출·수입·이체.
+     * 내 분류 규칙·기억한 답(사용자가 고르거나 고친 것, AI가 전에 확실하다고 한 것)으로 적힌 알림,
+     * 양쪽 알림을 다 본 내 통장끼리 이체, "내 계좌끼리 아니에요"라고 정한 것, 고정 지출·할부·정산·나눠 내기·반복 수입은 뺀다.
+     */
+    suspend fun aiReviewCandidates(now: LocalDateTime = LocalDateTime.now(), hours: Long = 36): List<AiView> {
+        val since = now.minusHours(hours).epochSecond()
+        val rules = dao.appRulesNow().map { it.toRule() }
+        val notifRules = dao.notifRulesNow()
+        val owner = dao.settingsNow()?.ownerName
+        val today = now.toLocalDate()
+        return dao.entriesBetweenNow(today.minusDays(hours / 24 + 1).toEpochDay(), today.plusDays(1).toEpochDay())
+            .filter { e ->
+                e.source == EntrySource.NOTIFICATION.name && e.packageName != null && !e.rawText.isNullOrBlank() &&
+                    (e.postedAtEpochSecond ?: 0L) >= since && e.type in aiReviewTypes &&
+                    // 양쪽 알림을 다 본 이체, "내 계좌끼리 아니에요"라고 한 것(2)은 이미 정해진 것
+                    !(e.type == EntryType.TRANSFER.name && e.moveState == 3) && e.moveState != 2 &&
+                    e.fixedId == null && e.installmentId == null && e.incomeId == null && e.settleFor == null && e.share == null && !e.owe
+            }
+            .sortedBy { it.postedAtEpochSecond }
+            .mapNotNull { e -> aiViewOf(e, rules, owner)?.takeIf { !decidedByUser(it, notifRules) } }
+    }
+
+    private suspend fun aiViewOf(e: EntryEntity, rules: List<AppRule>, owner: String?): AiView? {
+        val pkg = e.packageName ?: return null
+        val raw = e.rawText?.substringBefore(AskGuess.PAIR_SEP)?.takeIf { it.isNotBlank() } ?: return null
+        val at = e.postedAtEpochSecond?.toLocalDateTime() ?: return null
+        val (t, x) = splitRaw(raw)
+        val n = RawNotification(pkg, t, x, at)
+        val rates = fxRateMap()
+        // 그 뒤에 앱 알림 읽기를 껐어도 이미 적힌 기록은 읽는다
+        val rule = rules.firstOrNull { it.packageName == pkg }?.copy(enabled = true) ?: return null
+        val p = when (val r = NotificationParser.parse(n, listOf(rule), rates)) {
+            is ParseResult.Payment -> r.payment
+            is ParseResult.Unclassified -> r.payment
+            else -> return null
+        }
+        return AiView(e, p, com.simbio.don.notify.NotificationReader.read(n, rule, rule.displayName, owner, rates))
+    }
+
+    /** 사용자가 정한 대로 적힌 알림인지: 내 분류 규칙에 맞거나, 같은 모양 알림의 답을 기억해 둠 */
+    private suspend fun decidedByUser(v: AiView, notifRules: List<NotifRuleEntity>): Boolean {
+        if (classifyRuleFor(v.p) != null) return true
+        val (t, x) = splitRaw(v.p.rawText)
+        return ruleFor(notifRules, v.p.packageName, com.simbio.don.notify.NotifPattern.of(t, x), v.p.amount)?.auto == true
+    }
+
+    /** 이 기록이 지금 무엇으로 적혀 있는지 (AI에 보일 말) */
+    fun kindOf(e: EntryEntity): AskKind = when (e.type) {
+        EntryType.INCOME.name -> if (e.category == Category.SALARY.name) AskKind.SALARY else AskKind.INCOME
+        EntryType.REFUND.name -> AskKind.REFUND
+        EntryType.FIXED.name -> AskKind.FIXED
+        EntryType.TRANSFER.name -> when (e.label) {
+            "카드값" -> AskKind.CARD_BILL
+            "현금 뽑기" -> AskKind.CASH
+            "충전" -> AskKind.CHARGE
+            BudgetChange.SAVE_IN -> AskKind.SAVINGS
+            else -> AskKind.TRANSFER
+        }
+        else -> AskKind.SPEND
+    }
+
+    /** 같은 갈래의 내 돈 옮기기인지 (이체 ↔ 저축은 받는 통장으로 정해지므로 같은 갈래) */
+    private fun sameMove(a: AskKind, b: AskKind): Boolean {
+        val save = setOf(AskKind.TRANSFER, AskKind.SAVINGS)
+        return a == b || (a in save && b in save)
+    }
+
+    private fun aiMoveLabel(kind: AskKind, to: Long?, accounts: List<AccountEntity>): String = when (kind) {
+        AskKind.CARD_BILL -> "카드값"
+        AskKind.CASH -> "현금 뽑기"
+        AskKind.CHARGE -> "충전"
+        AskKind.SAVINGS -> BudgetChange.SAVE_IN
+        else -> if (accounts.firstOrNull { it.id == to }?.let { enumOr(it.type, AccountType.ETC).grows } == true) BudgetChange.SAVE_IN else SELF_TRANSFER_LABEL
+    }
+
+    /**
+     * AI가 확실하다고 한 답으로 알림 기록을 고친다 — 사용자가 고칠 때와 같은 길([learnFromEdit])이라 다음 같은 알림에도 반영된다.
+     * [seen]은 AI에 보인 그 기록 (그 사이 사용자가 고쳤거나 지웠으면 손대지 않는다).
+     * 나간 돈 ↔ 들어온 돈은 알림이 정한 것이라 바꾸지 않는다. 내 계좌끼리로 바꾸면 따로 적힌 다른 쪽 알림은 한 건으로 합치고,
+     * 알림에 잔액이 있으면 고친 통장(또는 AI가 고른 통장)의 앱 잔액과 견준다.
+     */
+    suspend fun aiFixEntry(seen: EntryEntity, fix: AiFix): AiFixed? {
+        if (dao.entryNow(seen.id) != seen) return null
+        val v = aiViewOf(seen, dao.appRulesNow().map { it.toRule() }, dao.settingsNow()?.ownerName) ?: return null
+        val (learnAs, changes) = locked { aiFixLocked(v, fix) }
+        if (learnAs == null) return AiFixed(changes, null)
+        if (learnAs.type == EntryType.SPEND.name && learnAs.category != seen.category && !learnAs.nameUnknown) learn(learnAs.label, Category.of(learnAs.category))
+        return AiFixed(changes, runCatching { learnFromEdit(seen, learnAs) }.getOrNull())
+    }
+
+    /** 고친 뒤 (배울 모양 — 이 알림 기록이 이렇게 바뀐 것, 바뀐 말). 바꿀 게 없으면 배울 모양은 null */
+    private suspend fun aiFixLocked(v: AiView, fix: AiFix): Pair<EntryEntity?, List<String>> {
+        val e = dao.entryNow(v.entry.id)?.takeIf { it == v.entry } ?: return null to emptyList()
+        val accounts = dao.accountsNow()
+        fun name(id: Long?) = accounts.firstOrNull { it.id == id }?.name ?: "모름"
+        fun hasApp(id: Long?) = id == null || accounts.firstOrNull { it.id == id }?.packageName != null
+        val incoming = v.reading.income ?: (e.type == EntryType.INCOME.name)
+        val was = kindOf(e)
+        val k = fix.kind
+        val spend = k == AskKind.SPEND || k == AskKind.FIXED
+        // 카드값·현금·충전은 나간 돈만
+        val move = k == AskKind.TRANSFER || k == AskKind.SAVINGS || (!incoming && (k == AskKind.CARD_BILL || k == AskKind.CASH || k == AskKind.CHARGE))
+        val salary = e.type == EntryType.INCOME.name && e.category == Category.SALARY.name
+        val changes = mutableListOf<String>()
+        // 기록에 쓴 것 (다른 쪽 알림에 합쳤으면 그 기록) · 배울 모양
+        var written: EntryEntity? = null
+        var learnAs: EntryEntity? = null
+        when {
+            // 내 계좌끼리로 적혔지만 남에게·가게에 쓴 돈
+            spend && !incoming && e.type == EntryType.TRANSFER.name -> {
+                val label = v.p.label.ifBlank { e.memo }
+                val acc = fix.from ?: e.accountId
+                val cat = fix.category?.takeIf { !Category.of(it).income } ?: CategoryGuesser.guess(label, learned()).name
+                written = e.copy(
+                    type = EntryType.SPEND.name, label = label, nameUnknown = v.p.nameUnknown, memo = "", accountId = acc, toAccountId = null,
+                    category = cat, sub = null, moveState = 2, sentOut = SelfTransfer.isSendOut(v.p), acctGuess = false,
+                )
+                changes += "${was.label} → 지출"
+                if (acc != e.accountId) changes += "통장 ${name(e.accountId)} → ${name(acc)}"
+            }
+            // 내 계좌끼리로 적혔지만 남이 보낸 돈 (월급으로 바꾸는 것은 앱의 월급 판단에 맡긴다)
+            k == AskKind.INCOME && incoming && e.type == EntryType.TRANSFER.name -> {
+                val label = v.p.label.ifBlank { e.memo }
+                val acc = fix.to ?: e.toAccountId
+                val cat = fix.category?.takeIf { Category.of(it).income && it != Category.SALARY.name } ?: Category.OTHER_INCOME.name
+                written = e.copy(
+                    type = EntryType.INCOME.name, label = label, nameUnknown = v.p.nameUnknown, memo = "", accountId = acc, toAccountId = null,
+                    category = cat, sub = null, moveState = 2, sentOut = false, acctGuess = false,
+                )
+                changes += "${was.label} → 수입"
+            }
+            // 지출·수입의 통장·분류
+            spend && !incoming && e.type == EntryType.SPEND.name || (k == AskKind.INCOME || k == AskKind.SALARY) && incoming && e.type == EntryType.INCOME.name -> {
+                val acc = (if (incoming) fix.to else fix.from) ?: e.accountId
+                val cat = fix.category?.takeIf { c -> !salary && c != Category.SALARY.name && Category.of(c).income == incoming } ?: e.category
+                if (acc != e.accountId || cat != e.category || (e.acctGuess && acc != null)) {
+                    written = e.copy(accountId = acc, category = cat, acctGuess = e.acctGuess && acc == null)
+                    if (acc != e.accountId) changes += "통장 ${name(e.accountId)} → ${name(acc)}"
+                    if (cat != e.category) changes += "분류 ${Category.of(e.category).label} → ${Category.of(cat).label}"
+                }
+            }
+            // 지출·수입으로 적혔지만 내 돈끼리 옮긴 것 (이체·저축·카드값·현금·충전)
+            move && !salary && (e.type == EntryType.SPEND.name && !incoming || e.type == EntryType.INCOME.name && incoming) -> {
+                val from = if (incoming) fix.from else fix.from ?: e.accountId
+                val to = if (incoming) fix.to ?: e.accountId else fix.to
+                if (from != null && from == to) return null to emptyList()
+                val waits = k == AskKind.TRANSFER || k == AskKind.SAVINGS
+                val moved = e.copy(
+                    type = EntryType.TRANSFER.name, label = aiMoveLabel(k, to, accounts), memo = e.label, category = Category.ETC.name, sub = null,
+                    sentOut = false, acctGuess = false, want = null, accountId = from, toAccountId = to,
+                    moveState = when { !waits -> 3; incoming && hasApp(from) -> 4; !incoming && hasApp(to) -> 1; else -> 3 },
+                )
+                changes += "${was.label} → ${k.label}"
+                val other = if (waits) aiOtherSideLocked(e, incoming, from, to) else null
+                val result = when {
+                    other == null -> moved
+                    // 한쪽만 본 이체의 다른 쪽이면 그 이체에 합친다
+                    other.type == EntryType.TRANSFER.name -> {
+                        deleteEntryLocked(e)
+                        changes += "다른 쪽 알림과 한 건으로"
+                        other.copy(
+                            accountId = other.accountId ?: from, toAccountId = other.toAccountId ?: to, moveState = 3,
+                            rawText = listOfNotNull(other.rawText, e.rawText).joinToString("\n").take(600),
+                        )
+                    }
+                    // 다른 쪽 알림이 지출·수입으로 따로 적혀 있으면 지우고 이 이체에 잇는다 (두 번 세지 않게)
+                    else -> {
+                        deleteEntryLocked(other)
+                        changes += "따로 적힌 다른 쪽 알림을 합침"
+                        moved.copy(
+                            accountId = from ?: other.accountId, toAccountId = to ?: other.accountId, moveState = 3,
+                            rawText = listOfNotNull(e.rawText, other.rawText).joinToString("\n").take(600),
+                        )
+                    }
+                }
+                written = result
+                // 배울 것은 이 알림 쪽 기록이 이렇게 바뀐 것 (다른 쪽에서 알게 된 통장까지)
+                val learnt = if (incoming) moved.copy(accountId = result.accountId) else moved.copy(toAccountId = result.toAccountId)
+                learnAs = learnt
+                changes += "${name(learnt.accountId)} → ${name(learnt.toAccountId)}"
+            }
+            // 이체의 통장·갈래 (이체 ↔ 카드값 등)
+            move && e.type == EntryType.TRANSFER.name -> {
+                val from = fix.from ?: e.accountId
+                val to = fix.to ?: e.toAccountId
+                if (from != null && from == to) return null to emptyList()
+                val label = if (sameMove(was, k)) e.label else aiMoveLabel(k, to, accounts)
+                val state = when (e.moveState) {
+                    1 -> if (hasApp(to)) 1 else 3
+                    4 -> if (hasApp(from)) 4 else 3
+                    else -> e.moveState
+                }
+                if (from != e.accountId || to != e.toAccountId || label != e.label) {
+                    written = e.copy(accountId = from, toAccountId = to, label = label, moveState = state)
+                    if (label != e.label) changes += "${was.label} → ${k.label}"
+                    if (from != e.accountId || to != e.toAccountId) changes += "${name(from)} → ${name(to)}"
+                }
+            }
+        }
+        val w = written
+        if (w != null) {
+            dao.updateEntry(w)
+            if (learnAs == null) learnAs = w
+        }
+        // 알림에 온 잔액: 돈이 빠지거나 들어온 내 통장(AI가 고른 통장이 먼저)과 견준다
+        val real = v.reading.balanceAfter ?: v.p.balanceAfter
+        if (real != null) {
+            val now = w ?: e
+            val side = if (now.type == EntryType.TRANSFER.name) (if (incoming) now.toAccountId else now.accountId) else now.accountId
+            val pick = (fix.balanceAccount ?: side)?.let { id -> accounts.firstOrNull { it.id == id && balanceLike(it) } }
+            val auto = balanceAccountOf(v.p.packageName, accounts)
+            if (pick != null && (w != null || pick.id != auto?.id)) {
+                val sec = v.p.postedAt.epochSecond()
+                // 앱이 이 알림 잔액을 다른 통장과 견줘 남긴 차이는 지운다 (통장을 잘못 짚었던 것)
+                if (auto != null && auto.id != pick.id && dao.balanceGaps().first().any { it.accountId == auto.id && it.atEpochSecond == sec }) dao.deleteBalanceGap(auto.id)
+                checkBalanceOfLocked(pick, real, v.p.postedAt)
+                if (pick.id != auto?.id) changes += "잔액 ${"%,d".format(real)}원은 ${pick.name} 것"
+            }
+        }
+        return learnAs to changes
+    }
+
+    /** 내 계좌끼리 이체로 바꾼 알림의 다른 쪽이 이미 적혀 있는지 (같은 금액, 30분 안, 반대 방향) */
+    private suspend fun aiOtherSideLocked(e: EntryEntity, incoming: Boolean, from: Long?, to: Long?): EntryEntity? {
+        val at = e.postedAtEpochSecond ?: return null
+        return dao.entriesBetweenNow(e.epochDay - 1, e.epochDay + 1).filter { o ->
+            o.id != e.id && o.amount == e.amount && o.source == EntrySource.NOTIFICATION.name &&
+                o.settleFor == null && !o.owe && o.share == null && o.installmentId == null && o.fixedId == null && o.incomeId == null &&
+                kotlin.math.abs((o.postedAtEpochSecond ?: (Long.MIN_VALUE / 2)) - at) <= MOVE_PAIR_SECONDS &&
+                if (incoming) {
+                    (o.type == EntryType.SPEND.name && o.moveState != 2 && o.accountId != null && o.accountId != to && (from == null || o.accountId == from)) ||
+                        (o.type == EntryType.TRANSFER.name && o.moveState == 1 && (from == null || o.accountId == from) && (o.toAccountId == null || o.toAccountId == to))
+                } else {
+                    (o.type == EntryType.INCOME.name && o.moveState != 2 && o.category != Category.SALARY.name && o.accountId != null && o.accountId != from && (to == null || o.accountId == to)) ||
+                        (o.type == EntryType.TRANSFER.name && o.moveState == 4 && (to == null || o.toAccountId == to) && (o.accountId == null || o.accountId == from))
+                }
+        }.minByOrNull { kotlin.math.abs((it.postedAtEpochSecond ?: 0L) - at) }
+    }
 
     /** 확인함의 물어볼 것 (비서) */
     val askItems: Flow<List<ReviewItemEntity>> = dao.reviewItems().map { l -> l.filter { it.reason == com.simbio.don.notify.ReviewReason.ASK.name } }

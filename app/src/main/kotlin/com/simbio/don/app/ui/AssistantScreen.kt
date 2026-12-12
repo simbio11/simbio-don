@@ -107,13 +107,13 @@ fun AssistantScreen(
                 }
             }
 
-            // 애매한 알림은 AI가 정하기 (0.43)
+            // 돈 알림은 AI가 한 번 더 (0.43 애매한 알림 → 0.49 모든 돈 알림)
             Column(Modifier.fillMaxWidth().card().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 AiJudgeToggle()
                 val ctx = androidx.compose.ui.platform.LocalContext.current
                 val log = remember(asks.size) { com.simbio.don.app.ai.NotifJudge.log(ctx) }
                 if (log.isNotEmpty()) {
-                    Text("AI가 정한 것", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = DonColors.Ink)
+                    Text("AI가 확인하고 고친 것", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = DonColors.Ink)
                     log.take(8).forEach { Text(it, fontSize = 12.sp, color = DonColors.InkSoft) }
                     Text("틀렸으면 그 기록을 고쳐 주세요 — 고친 것도 기억해서 다음부터 그렇게 적어요.", fontSize = 11.sp, color = DonColors.InkMuted)
                 }
@@ -236,7 +236,7 @@ fun AssistantScreen(
 }
 
 /**
- * 애매한 알림을 앱 안 AI가 정하기 (켤 때만 · 내 AI 키). 알림 원문·사람 이름·끝자리·잔액은 안 보낸다 ([com.simbio.don.app.ai.NotifJudge]).
+ * 돈 알림을 앱 안 AI가 한 번 더 확인하기 (0.49 기본 켬 · 내 AI 키). 알림 원문·사람 이름·끝자리·잔액 숫자는 안 보낸다 ([com.simbio.don.app.ai.NotifJudge]).
  */
 @Composable
 fun AiJudgeToggle() {
@@ -245,10 +245,11 @@ fun AiJudgeToggle() {
     val hasKey = remember { com.simbio.don.app.ai.Ai.key(ctx) != null }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text("애매한 알림은 AI가 정하고 기억하기", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = DonColors.Ink)
+            Text("돈 알림은 AI가 한 번 더 확인하기", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = DonColors.Ink)
             Text(
-                "앱 규칙으로 못 정한 알림(물어볼 것·통장을 짐작한 기록)을 내 AI 키로 물어봐요. 확실하면 바로 적고 기억해서, 같은 알림은 다음부터 AI 없이 그렇게 적어요. 헷갈리면 짐작만 바꿔 두고 물어봐요.\n" +
-                    "보내는 것: 앱 이름·들어옴/나감·금액·시각·상대(가게 이름, 사람은 이름 대신 \"나\"/\"다른 사람\", 은행·증권사 이름)·알림에 보인 은행 이름·내 통장 이름. 알림 원문·사람 이름·끝자리·잔액은 안 보내요.",
+                "지출·이체·입금 알림이 오면 앱이 먼저 적고, 내 AI 키로 한 번 더 확인해요 — 이체인지 지출인지, 어느 내 계좌에서 나가 어디로 갔는지, 알림의 잔액이 어느 계좌 것인지, 분류. " +
+                    "AI가 확실하게 다르다고 하면 고치고(따로 적힌 다른 쪽 알림은 한 건으로) 기억해서, 같은 알림은 다음부터 AI 없이 그렇게 적어요. 물어볼 알림도 AI가 먼저 정해 봐요. 내가 고치거나 답한 기록은 AI가 바꾸지 않아요.\n" +
+                    "보내는 것: 앱 이름·들어옴/나감·금액·시각·앱이 읽은 종류·상대(가게 이름, 사람은 이름 대신 \"나\"/\"다른 사람\", 은행·증권사 이름)·알림에 보인 은행·카드 이름과 돈 말(출금·이체·카드대금 같은)·잔액이 있었는지·내 통장 이름. 알림 원문·사람 이름·끝자리·잔액 숫자는 안 보내요.",
                 fontSize = 12.sp,
                 color = DonColors.InkMuted,
             )

@@ -87,7 +87,7 @@ class PaymentListenerService : NotificationListenerService() {
             repo.handleNotification(RawNotification(pkg, title, text, postedAt))
             // 결제 알림으로 적힌 기록도 앱을 안 열어도 PC로 (30초 모았다가 — 같은 결제 알림이 여럿 올 때 한 번만)
             com.simbio.don.app.pc.PcAuto.trigger(applicationContext, wait = 30_000)
-            // 앱 규칙으로 못 정한 알림은 AI가 (켜 둔 때만 — 같은 돈의 다른 쪽 알림이 먼저 짝지어지게 조금 기다렸다가)
+            // 돈 알림은 앱 AI가 한 번 더 (켜 둔 때만 — 같은 돈의 다른 쪽 알림이 먼저 짝지어지게 조금 기다렸다가)
             com.simbio.don.app.ai.NotifJudge.trigger(applicationContext)
             Widgets.refresh(this@PaymentListenerService)
             // 입금 알림으로 월급이 바뀌었으면 알려준다
