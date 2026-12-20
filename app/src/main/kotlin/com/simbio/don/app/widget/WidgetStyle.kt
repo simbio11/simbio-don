@@ -56,6 +56,22 @@ data class WidgetStyle(
     val goodSurface: Int get() = if (dark) 0xFF1D2A17.toInt() else 0xFFEEF4E6.toInt()
     val game: Int get() = if (dark) 0xFFD6BEE2.toInt() else 0xFF5B3069.toInt()
 
+    /** 수입·환불 (파랑) */
+    val income: Int get() = if (clear) 0xFF9CC2FF.toInt() else p.income.toArgb()
+
+    /** 이체 (회색) */
+    val transfer: Int get() = if (clear) 0xD9FFFFFF.toInt() else p.transfer.toArgb()
+
+    /** + 버튼 바탕: 흰 글자가 올라가는 진한 강조 (0.51, 고른 강조색을 따른다) */
+    val fill: Int get() = p.realFill.toArgb()
+
+    /** 막대 바탕 (비치는 바탕에서는 옅은 흰 유리) */
+    val track: Int get() = if (clear) 0x38FFFFFF else p.track.toArgb()
+
+    /** 목록 한 줄 바탕과 투명도 (0.51): 꽉 찬 바탕이면 한 단계 진한 칸, 비치면 옅은 검은 유리 */
+    val rowBg: Int get() = if (clear) 0xFF000000.toInt() else p.surfaceAlt.toArgb()
+    val rowAlpha: Int get() = if (clear) 0x3D else bgAlpha
+
     /** 달력 칸 바탕: 그날 잔디 색을 흐리게 (덜 쓸수록 조금 더 진한 초록, 넘긴 날은 옅은 빨강) */
     fun grassFaint(level: GrassLevel): Int = if (dark) {
         when (level) {

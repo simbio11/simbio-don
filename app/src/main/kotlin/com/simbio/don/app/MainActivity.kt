@@ -206,6 +206,12 @@ class MainActivity : ComponentActivity() {
 
         /** 모은 돈 위젯 → 자산 */
         const val ACTION_ASSETS = "com.simbio.don.action.ASSETS"
+
+        /** 최근 기록 위젯 → 가계부 (날마다 목록) */
+        const val ACTION_LEDGER = "com.simbio.don.action.LEDGER"
+
+        /** 이번 달 한눈에 위젯 → 통계 */
+        const val ACTION_STATS = "com.simbio.don.action.STATS"
     }
 
     private val vm: MainViewModel by viewModels()
@@ -221,12 +227,13 @@ class MainActivity : ComponentActivity() {
     /** 위젯의 + 버튼 — 지출 입력을 바로 연다 */
     private var addRequested by mutableStateOf(false)
 
-    /** 위젯을 눌러 열 탭 (가계부 달력·자산) */
+    /** 위젯을 눌러 열 탭 (가계부 달력·자산·가계부 목록·통계) */
     private var openRequested by mutableStateOf<String?>(null)
 
     private fun readShare(intent: Intent?) {
         if (intent?.action == ACTION_ADD) addRequested = true
-        if (intent?.action == ACTION_CALENDAR || intent?.action == ACTION_ASSETS) openRequested = intent.action
+        val open = intent?.action
+        if (open != null && open in listOf(ACTION_CALENDAR, ACTION_ASSETS, ACTION_LEDGER, ACTION_STATS)) openRequested = open
         if (intent?.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
             val text = listOfNotNull(intent.getStringExtra(Intent.EXTRA_SUBJECT), intent.getStringExtra(Intent.EXTRA_TEXT)).joinToString("\n")
             if (text.isNotBlank()) shared = SharedTextParser.parse(text)
@@ -461,6 +468,15 @@ class MainActivity : ComponentActivity() {
                 ACTION_ASSETS -> {
                     screens.clear()
                     tab = Tab.Assets
+                }
+                ACTION_LEDGER -> {
+                    screens.clear()
+                    ledgerMode = LedgerMode.DAILY
+                    tab = Tab.Ledger
+                }
+                ACTION_STATS -> {
+                    screens.clear()
+                    tab = Tab.Stats
                 }
             }
             openRequested = null

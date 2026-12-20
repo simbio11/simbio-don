@@ -31,7 +31,9 @@ import java.time.LocalDateTime
 
 /** 고를 수 있는 위젯 (설정에서 홈 화면에 바로 놓기) */
 enum class WidgetKind(val label: String, val description: String, val cls: Class<*>) {
-    WEEK("이번 주 남은 돈", "남은 돈과 오늘 쓸 수 있는 돈, + 버튼으로 바로 적기", WeekWidget::class.java),
+    WEEK("이번 주 남은 돈", "남은 돈과 오늘 쓸 수 있는 돈 — 키우면 이번 주 날마다 막대와 최근 기록까지, + 버튼으로 바로 적기", WeekWidget::class.java),
+    RECENT("최근 기록", "방금 적힌 돈 기록을 한 줄씩 — 위젯 높이만큼 줄이 늘어요, + 버튼으로 바로 적기", RecentWidget::class.java),
+    MONTH("이번 달 한눈에", "남은 생활비·쓴 생활비·수입, 날짜보다 빨리 쓰는지, 많이 쓴 분류", MonthWidget::class.java),
     GRASS("절약 잔디", "7줄 × 12주, 글씨 없이 칸만 — 하루 예산을 지킨 날은 초록, 안 쓴 날은 더 진하게, 넘긴 날은 빨강", GrassWidget::class.java),
     CALENDAR("이번 달 달력", "날마다 수입·지출·다가올 계획, + 버튼으로 바로 적기", CalendarWidget::class.java),
     SAVED("모은 돈", "지금까지 모은 돈과 목표까지 남은 돈", SavedWidget::class.java),
@@ -45,8 +47,7 @@ object Widgets {
     /** 기록이 바뀐 뒤 부른다. 홈 화면에 없는 위젯은 건너뛴다. */
     fun refresh(context: Context) {
         val app = context.applicationContext
-        WeekWidget.refresh(app)
-        listOf(GrassWidget(), CalendarWidget(), SavedWidget(), BuddyWidget()).forEach { w ->
+        listOf(WeekWidget(), RecentWidget(), MonthWidget(), GrassWidget(), CalendarWidget(), SavedWidget(), BuddyWidget()).forEach { w ->
             val ids = ids(app, w.javaClass)
             if (ids.isNotEmpty()) scope.launch { runCatching { w.update(app, ids) } }
         }
@@ -101,6 +102,9 @@ object Widgets {
             }
         }
     }
+
+    /** + 버튼 동그라미를 고른 강조색으로 (0.51) */
+    fun addButton(v: RemoteViews, st: WidgetStyle) = v.setInt(R.id.widget_add_bg, "setColorFilter", st.fill)
 
     /** 바탕을 비치게 했으면 글자에 그림자가 있는 레이아웃 */
     fun layout(st: WidgetStyle, normal: Int, clear: Int): Int = if (st.clear) clear else normal
@@ -199,6 +203,7 @@ class CalendarWidget : DonWidget() {
         val st = WidgetStyle.of(context)
         val v = RemoteViews(context.packageName, Widgets.layout(st, R.layout.widget_calendar, R.layout.widget_calendar_clear))
         Widgets.background(v, st)
+        Widgets.addButton(v, st)
         Widgets.colors(v, R.id.widget_title to st.ink, R.id.widget_sub to st.inkMuted)
         v.setOnClickPendingIntent(R.id.widget_root, Widgets.open(context, MainActivity.ACTION_CALENDAR, 11))
         v.setOnClickPendingIntent(R.id.widget_add, Widgets.open(context, MainActivity.ACTION_ADD, 12))
@@ -321,6 +326,7 @@ class BuddyWidget : DonWidget() {
         val st = WidgetStyle.of(context)
         val v = RemoteViews(context.packageName, Widgets.layout(st, R.layout.widget_buddy, R.layout.widget_buddy_clear))
         Widgets.background(v, st, st.buddyBg)
+        Widgets.addButton(v, st)
         Widgets.colors(v, R.id.widget_title to st.ink, R.id.widget_sub to st.game)
         Widgets.pills(context, v, st, R.id.widget_title, R.id.widget_sub)
         v.setOnClickPendingIntent(R.id.widget_root, Widgets.open(context, null, 14))

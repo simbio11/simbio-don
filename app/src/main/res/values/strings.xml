@@ -5,7 +5,11 @@
     <string name="widget_label">이번 주 남은 돈</string>
     <string name="widget_title">이번 주 남은 돈</string>
     <string name="widget_add">지출 입력</string>
-    <string name="widget_description">이번 주 남은 돈과 오늘 쓸 수 있는 돈</string>
+    <string name="widget_description">이번 주 남은 돈과 오늘 쓸 수 있는 돈 — 키우면 날마다 막대와 최근 기록까지</string>
+    <string name="widget_recent_label">최근 기록</string>
+    <string name="widget_recent_description">방금 적힌 돈 기록을 한 줄씩, 오늘 쓴 돈과 이번 주 남은 돈</string>
+    <string name="widget_month_label">이번 달 한눈에</string>
+    <string name="widget_month_description">남은 생활비·쓴 생활비·수입과 많이 쓴 분류</string>
     <string name="widget_grass_label">절약 잔디</string>
     <string name="widget_grass_title">절약 잔디</string>
     <string name="widget_grass_description">7줄 × 12주, 글씨 없이 칸만 — 안 쓴 날일수록 진한 초록</string>

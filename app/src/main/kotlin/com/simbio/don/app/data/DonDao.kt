@@ -285,6 +285,10 @@ interface DonDao {
     @Query("SELECT * FROM entry WHERE accountId = :id OR toAccountId = :id ORDER BY epochDay DESC, id DESC")
     fun entriesOfAccount(id: Long): Flow<List<EntryEntity>>
 
+    /** 위젯 '최근 기록' (0.51): 오늘까지 적힌 기록 최신순 */
+    @Query("SELECT * FROM entry WHERE epochDay <= :today ORDER BY epochDay DESC, id DESC LIMIT :limit")
+    suspend fun recentNow(today: Long, limit: Int): List<EntryEntity>
+
     // ── 전체 검색 ──
     @Query(
         "SELECT * FROM entry WHERE label LIKE '%' || :q || '%' OR memo LIKE '%' || :q || '%' OR CAST(amount AS TEXT) = :q " +

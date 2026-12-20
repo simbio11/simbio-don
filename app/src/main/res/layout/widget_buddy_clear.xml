@@ -57,15 +57,28 @@
             android:textStyle="bold" />
     </LinearLayout>
 
-    <ImageView
+    <!-- + 버튼: 동그라미 색은 고른 강조색 (0.51, 코드에서 setColorFilter) -->
+    <FrameLayout
         android:id="@+id/widget_add"
         android:layout_width="28dp"
         android:layout_height="28dp"
         android:layout_gravity="top|end"
         android:layout_margin="8dp"
-        android:background="@drawable/widget_add_bg"
-        android:contentDescription="@string/widget_add"
-        android:padding="6dp"
-        android:src="@drawable/ic_add"
-        android:tint="#FFFFFFFF" />
+        android:contentDescription="@string/widget_add">
+
+        <ImageView
+            android:id="@+id/widget_add_bg"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="@null"
+            android:src="@drawable/widget_add_bg" />
+
+        <ImageView
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="@null"
+            android:padding="6dp"
+            android:src="@drawable/ic_add"
+            android:tint="#FFFFFFFF" />
+    </FrameLayout>
 </FrameLayout>

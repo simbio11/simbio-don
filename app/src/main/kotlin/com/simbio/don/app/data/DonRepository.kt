@@ -4974,6 +4974,9 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
 
     fun entriesOfAccount(id: Long): Flow<List<EntryEntity>> = dao.entriesOfAccount(id)
 
+    /** 위젯 '최근 기록' (0.51): 오늘까지 적힌 기록 [limit]개, 최신순 (지난 달 것도) */
+    suspend fun recentEntries(today: LocalDate, limit: Int): List<EntryEntity> = dao.recentNow(today.toEpochDay(), limit)
+
     // ── 전체 검색 ─────────────────────────────────────────────
 
     fun search(query: String): Flow<List<EntryEntity>> {

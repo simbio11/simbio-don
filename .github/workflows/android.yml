@@ -47,3 +47,16 @@ jobs:
             --target "$GITHUB_SHA" \
             --title "최신 빌드 (${GITHUB_REF_NAME})" \
             --notes "커밋 ${GITHUB_SHA::7} · 브랜치 ${GITHUB_REF_NAME}. 폰에서 simbio-don-debug.apk를 눌러 설치하세요."
+
+      # 위젯이 실제로 어떻게 그려지는지 그림으로 남긴다 (테스트가 그린 화면 · Actions 실행의 widget-screenshots에서 내려받기).
+      # APK를 올린 뒤에 돌고, 실패해도 빌드를 막지 않는다
+      - name: 위젯 그림 남기기
+        continue-on-error: true
+        run: ./gradlew :app:testDebugUnitTest --tests '*WidgetsTest*' -Pscreenshots --console=plain
+
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: widget-screenshots
+          path: app/build/screenshots
+          if-no-files-found: ignore

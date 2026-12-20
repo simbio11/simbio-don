@@ -78,6 +78,32 @@
                 android:resource="@xml/widget_week_info" />
         </receiver>
 
+        <!-- 위젯: 최근 기록 (0.51) -->
+        <receiver
+            android:name=".widget.RecentWidget"
+            android:exported="false"
+            android:label="@string/widget_recent_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_recent_info" />
+        </receiver>
+
+        <!-- 위젯: 이번 달 한눈에 (0.51) -->
+        <receiver
+            android:name=".widget.MonthWidget"
+            android:exported="false"
+            android:label="@string/widget_month_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_month_info" />
+        </receiver>
+
         <!-- 위젯: 무지출 잔디 (깃허브 잔디처럼) -->
         <receiver
             android:name=".widget.GrassWidget"

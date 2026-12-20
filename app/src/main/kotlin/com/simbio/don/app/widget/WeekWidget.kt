@@ -1,98 +1,160 @@
 package com.simbio.don.app.widget
 
-import android.app.PendingIntent
-import android.appwidget.AppWidgetManager
-import android.appwidget.AppWidgetProvider
-import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
+import android.view.Gravity
+import android.view.View
 import android.widget.RemoteViews
 import com.simbio.don.app.MainActivity
 import com.simbio.don.app.R
 import com.simbio.don.app.data.DonRepository
+import com.simbio.don.app.data.EntryEntity
 import com.simbio.don.app.data.HomeState
+import com.simbio.don.budget.CycleLedger
 import com.simbio.don.budget.Won
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.launch
-import java.time.LocalDateTime
 
-/** 홈 화면 위젯: 이번 주 남은 돈 + 오늘 쓸 수 있는 돈 + 지출 입력 버튼. 이 기기 안에서만 읽는다. */
-class WeekWidget : AppWidgetProvider() {
-    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        val pending = goAsync()
-        scope.launch {
-            try {
-                update(context.applicationContext)
-            } finally {
-                pending.finish()
-            }
-        }
+/**
+ * 홈 화면 위젯: 이번 주 남은 돈 + 오늘 쓸 수 있는 돈 + 지출 입력 버튼. 이 기기 안에서만 읽는다.
+ * 0.51: 크기에 맞춰 채운다 — 작으면 금액·오늘·막대, 2칸 높이부터 이번 주 날마다 막대 그림, 더 크면 최근 기록 3줄.
+ */
+class WeekWidget : DonWidget() {
+    override val fallbackSize = 250f to 130f
+
+    override suspend fun views(context: Context, id: Int, widthDp: Float, heightDp: Float): RemoteViews {
+        val home = Widgets.home(context)
+        val lay = plan(widthDp, heightDp)
+        val recent = if (home != null && lay.recent > 0) DonRepository.get(context).recentEntries(home.today, lay.recent) else emptyList()
+        return render(context, home, widthDp, heightDp, recent)
     }
 
+    /** 크기에 따른 배치: 막대 그림을 넣을지, 오늘 남은 돈을 금액 옆에 둘지, 최근 기록 몇 줄 */
+    data class Layout(val chart: Boolean, val sideToday: Boolean, val recent: Int, val chartW: Float, val chartH: Float, val barW: Float)
+
     companion object {
-        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
         /** 기록이 바뀐 뒤 부른다. 위젯이 없으면 아무것도 안 한다. */
-        fun refresh(context: Context) {
-            val app = context.applicationContext
-            if (ids(app).isEmpty()) return
-            scope.launch { runCatching { update(app) } }
+        fun refresh(context: Context) = Widgets.refresh(context)
+
+        /**
+         * 레이아웃의 고정 높이(dp)로 막대 그림 자리를 잰다: 안쪽 여백 14+12, 제목 줄 34, 금액 34, 오늘 줄 18(금액 옆이면 0),
+         * 그림 위 8, 쓴 돈 막대 16, 아래 줄 21, 최근 기록 8 + 22×3. 그림이 50dp보다 낮으면 넣지 않는다.
+         */
+        fun plan(widthDp: Float, heightDp: Float): Layout {
+            val inner = (widthDp - 32f).coerceAtLeast(60f)
+            val sideToday = widthDp >= 280f && heightDp >= 150f
+            val recent = if (heightDp >= 300f && widthDp >= 250f) 3 else 0
+            val fixed = 26f + 34f + 34f + (if (sideToday) 0f else 18f) + 8f + 16f + 21f + (if (recent > 0) 8f + 22f * recent else 0f)
+            val chartH = heightDp - fixed
+            val chart = heightDp >= 150f && chartH >= 50f
+            return Layout(chart, sideToday && chart, if (chart) recent else 0, inner, chartH.coerceAtLeast(0f), inner)
         }
 
-        private fun ids(context: Context): IntArray =
-            AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, WeekWidget::class.java))
-
-        private suspend fun update(context: Context) {
-            val home = DonRepository.get(context).home(flowOf(LocalDateTime.now())).first()
-            val views = render(context, home)
-            AppWidgetManager.getInstance(context).updateAppWidget(ComponentName(context, WeekWidget::class.java), views)
+        /** 이번 주 막대: 날마다 이번 주 예산에서 쓴 돈 (장부와 같은 셈 — 더하면 이번 주 쓴 돈) */
+        fun bars(home: HomeState): WeekBars? {
+            val week = home.currentWeek ?: return null
+            val w = week.week
+            val byDay = home.ledger.entries.filter { it.date in w }.groupBy { it.date }.mapValues { (_, l) -> l.sumOf { CycleLedger.weekly(it) } }
+            val days = generateSequence(w.start) { it.plusDays(1) }.takeWhile { !it.isAfter(w.end) }.map { WeekBar(it, byDay[it] ?: 0L) }.toList()
+            val share = ((week.budget + week.carryIn - week.exceptionOverflow) / w.days.coerceAtLeast(1)).coerceAtLeast(0)
+            return WeekBars(days, home.today, share, home.day.allowance.coerceAtLeast(0), home.day.over)
         }
 
-        internal fun render(context: Context, home: HomeState?): RemoteViews {
+        /** 테스트·미리보기: 크기를 안 주면 예전 크기(작은 위젯) */
+        internal fun render(context: Context, home: HomeState?, widthDp: Float = 250f, heightDp: Float = 130f, recent: List<EntryEntity> = emptyList()): RemoteViews {
             val st = WidgetStyle.of(context)
+            val lay = plan(widthDp, heightDp)
+            val density = context.resources.displayMetrics.density
             val v = RemoteViews(context.packageName, Widgets.layout(st, R.layout.widget_week, R.layout.widget_week_clear))
             Widgets.background(v, st)
-            Widgets.colors(v, R.id.widget_title to st.inkMuted, R.id.widget_amount to st.ink, R.id.widget_today to st.real, R.id.widget_sub to st.inkMuted)
-            Widgets.pills(context, v, st, R.id.widget_title, R.id.widget_amount, R.id.widget_today, R.id.widget_sub)
+            Widgets.addButton(v, st)
+            Widgets.colors(
+                v,
+                R.id.widget_title to st.inkMuted, R.id.widget_range to st.inkFaint, R.id.widget_amount to st.ink, R.id.widget_today to st.real,
+                R.id.widget_today_label to st.inkMuted, R.id.widget_today_value to st.real, R.id.widget_sub to st.inkMuted, R.id.widget_sub_right to st.inkMuted,
+            )
+            v.setViewVisibility(R.id.widget_today_box, if (lay.sideToday) View.VISIBLE else View.GONE)
+            v.setViewVisibility(R.id.widget_today, if (lay.sideToday) View.GONE else View.VISIBLE)
+            v.setViewVisibility(R.id.widget_chart, View.GONE)
+            v.setViewVisibility(R.id.widget_range, View.GONE)
+            v.setViewVisibility(R.id.widget_sub_right, View.GONE)
+            v.setViewVisibility(R.id.widget_recent, View.GONE)
+            // 그림이 없으면 글자 묶음을 위아래 가운데로 (아래만 비어 보이지 않게)
+            v.setInt(R.id.widget_content, "setGravity", Gravity.CENTER_VERTICAL)
+            v.setOnClickPendingIntent(R.id.widget_root, Widgets.open(context, null, 0))
+            v.setOnClickPendingIntent(R.id.widget_add, Widgets.open(context, MainActivity.ACTION_ADD, 1))
             val week = home?.currentWeek
             if (home == null || week == null) {
                 v.setTextViewText(R.id.widget_amount, "—")
-                v.setTextViewText(R.id.widget_today, if (home == null) "앱을 열어 처음 설정을 해 주세요" else "월급을 확인해 주세요")
-                Widgets.progress(v, st, 0)
+                val hint = if (home == null) "앱을 열어 처음 설정을 해 주세요" else "월급을 확인해 주세요"
+                v.setTextViewText(R.id.widget_today, hint)
+                // 안내는 금액 옆 칸이 아니라 아래 줄에
+                v.setViewVisibility(R.id.widget_today_box, View.GONE)
+                v.setViewVisibility(R.id.widget_today, View.VISIBLE)
+                v.setImageViewBitmap(R.id.widget_bar, WidgetArt.bar(0, lay.barW, 6f, density, st))
                 v.setTextViewText(R.id.widget_sub, "")
-            } else {
-                v.setTextViewText(R.id.widget_amount, Won.format(week.available))
-                v.setTextColor(R.id.widget_amount, if (week.available >= 0) st.ink else st.expense)
-                // 오늘: 오늘 몫 − 그날 쓴 돈 (식비·카페 같은 분류). 큰 지출은 이번 주에서 나뉜다
-                val day = home.day
-                v.setTextViewText(
-                    R.id.widget_today,
-                    when {
-                        week.available <= 0 -> "이번 주 예산을 다 썼어요"
-                        day.over -> "오늘 몫을 ${Won.format(-day.left)} 넘었어요"
-                        else -> "오늘 남은 돈 ${Won.format(day.left)}"
-                    },
-                )
-                v.setTextColor(R.id.widget_today, if (week.available > 0 && !day.over) st.real else st.expense)
-                val pct = if (week.budget <= 0) 0 else ((week.spent * 100) / week.budget).toInt().coerceIn(0, 100)
-                Widgets.progress(v, st, pct)
-                v.setTextViewText(R.id.widget_sub, "쓴 돈 ${Won.format(week.spent)} / 예산 ${Won.format(week.budget)}")
+                return v
             }
-            v.setOnClickPendingIntent(R.id.widget_root, open(context, null, 0))
-            v.setOnClickPendingIntent(R.id.widget_add, open(context, MainActivity.ACTION_ADD, 1))
+            v.setTextViewText(R.id.widget_amount, Won.format(week.available))
+            v.setTextColor(R.id.widget_amount, if (week.available >= 0) st.ink else st.expense)
+            // 오늘: 오늘 몫 − 그날 쓴 돈 (식비·카페 같은 분류). 큰 지출은 이번 주에서 나뉜다
+            val day = home.day
+            val todayText = when {
+                week.available <= 0 -> "이번 주 예산을 다 썼어요"
+                day.over -> "오늘 몫을 ${Won.format(-day.left)} 넘었어요"
+                else -> "오늘 남은 돈 ${Won.format(day.left)}"
+            }
+            val todayOk = week.available > 0 && !day.over
+            v.setTextViewText(R.id.widget_today, todayText)
+            v.setTextColor(R.id.widget_today, if (todayOk) st.real else st.expense)
+            // 금액 옆 칸: 위에 작은 이름, 아래에 금액
+            v.setTextViewText(R.id.widget_today_label, if (week.available <= 0) "이번 주" else if (day.over) "오늘 몫 넘음" else "오늘 남은 돈")
+            v.setTextViewText(R.id.widget_today_value, if (week.available <= 0) "다 썼어요" else Won.format(if (day.over) -day.left else day.left))
+            v.setTextColor(R.id.widget_today_value, if (todayOk) st.real else st.expense)
+            val pct = if (week.budget <= 0) 0 else ((week.spent * 100) / week.budget).toInt().coerceIn(0, 100)
+            v.setImageViewBitmap(R.id.widget_bar, WidgetArt.bar(pct, lay.barW, 6f, density, st, over = week.available < 0))
+            v.setTextViewText(R.id.widget_sub, "쓴 돈 ${Won.format(week.spent)} / 예산 ${Won.format(week.budget)}")
+            if (lay.chart) {
+                val b = bars(home)
+                if (b != null) {
+                    v.setViewVisibility(R.id.widget_chart, View.VISIBLE)
+                    v.setInt(R.id.widget_content, "setGravity", Gravity.TOP)
+                    v.setImageViewBitmap(R.id.widget_chart, WidgetArt.week(b, lay.chartW, lay.chartH, density, st))
+                    v.setContentDescription(R.id.widget_chart, describe(b))
+                    val w = week.week
+                    v.setViewVisibility(R.id.widget_range, View.VISIBLE)
+                    v.setTextViewText(R.id.widget_range, "${w.start.monthValue}/${w.start.dayOfMonth} ~ ${w.end.monthValue}/${w.end.dayOfMonth}")
+                    v.setViewVisibility(R.id.widget_sub_right, View.VISIBLE)
+                    v.setTextViewText(R.id.widget_sub_right, if (day.daysLeft <= 1) "오늘이 마지막 날" else "${day.daysLeft}일 남음")
+                }
+            }
+            if (lay.recent > 0) recentRows(v, st, recent, home.today)
             return v
         }
 
-        private fun open(context: Context, action: String?, code: Int): PendingIntent {
-            val intent = Intent(context, MainActivity::class.java).apply {
-                this.action = action ?: Intent.ACTION_MAIN
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        /** 막대 그림을 읽어 주는 글 (톡백): "월 12,000원, 화 안 씀, …" */
+        fun describe(b: WeekBars): String = b.days.filter { !it.date.isAfter(b.today) }.joinToString(", ") { d ->
+            val name = listOf("월", "화", "수", "목", "금", "토", "일")[d.date.dayOfWeek.value - 1]
+            "$name ${if (d.spent > 0) Won.format(d.spent) else "안 씀"}"
+        }.ifEmpty { "이번 주 날마다 쓴 돈" }
+
+        private val ROWS = listOf(
+            Triple(R.id.widget_r1, R.id.widget_r1_label, R.id.widget_r1_amount),
+            Triple(R.id.widget_r2, R.id.widget_r2_label, R.id.widget_r2_amount),
+            Triple(R.id.widget_r3, R.id.widget_r3_label, R.id.widget_r3_amount),
+        )
+
+        /** 큰 위젯 아래 최근 기록 3줄: "☕ 스타벅스 · 14:20   −4,500원" */
+        private fun recentRows(v: RemoteViews, st: WidgetStyle, recent: List<EntryEntity>, today: java.time.LocalDate) {
+            if (recent.isEmpty()) return
+            v.setViewVisibility(R.id.widget_recent, View.VISIBLE)
+            ROWS.forEachIndexed { i, (row, label, amount) ->
+                val e = recent.getOrNull(i)
+                v.setViewVisibility(row, if (e == null) View.GONE else View.VISIBLE)
+                if (e == null) return@forEachIndexed
+                val line = RecentWidget.line(e, today)
+                v.setTextViewText(label, "${line.icon}  ${line.label} · ${line.meta}")
+                v.setTextColor(label, st.inkSoft)
+                v.setTextViewText(amount, line.amount)
+                v.setTextColor(amount, RecentWidget.amountColor(e, st))
             }
-            return PendingIntent.getActivity(context, code, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         }
     }
 }

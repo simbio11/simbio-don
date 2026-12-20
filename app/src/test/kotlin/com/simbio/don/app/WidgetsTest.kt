@@ -226,6 +226,119 @@ class WidgetsTest {
         assertEquals("앱을 열어 처음 설정을 해 주세요", render(runBlocking { SavedWidget().views(context, 3, 250f, 160f) }, 250, 160, "w0_saved_empty").text(R.id.widget_sub))
     }
 
+    /** 0.51: 이번 주 위젯은 크기에 맞춰 채운다 — 사용자 홈 화면의 4×2(약 378×211dp)에서 날마다 막대 그림이 들어간다 */
+    @Test
+    fun 이번_주_위젯은_크기에_맞춰_칸을_늘린다() {
+        // 작으면 예전처럼 (그림 없이)
+        val small = com.simbio.don.app.widget.WeekWidget.plan(250f, 130f)
+        assertTrue(!small.chart && !small.sideToday && small.recent == 0)
+        // 사용자 화면의 4×2: 막대 그림 + 오늘 남은 돈은 금액 옆
+        val wide = com.simbio.don.app.widget.WeekWidget.plan(378f, 211f)
+        assertTrue(wide.chart && wide.sideToday && wide.recent == 0)
+        assertTrue("그림 높이 ${wide.chartH}", wide.chartH >= 60f)
+        // 더 크면 최근 기록 3줄
+        val tall = com.simbio.don.app.widget.WeekWidget.plan(378f, 360f)
+        assertTrue(tall.chart && tall.recent == 3)
+
+        seed()
+        val home = runBlocking { Widgets.home(context) }!!
+        // 막대를 더하면 이번 주 쓴 돈
+        val bars = com.simbio.don.app.widget.WeekWidget.bars(home)!!
+        assertEquals(home.currentWeek!!.spent, bars.days.sumOf { it.spent })
+        assertEquals(home.currentWeek!!.week.days, bars.days.size)
+        assertEquals(12_000L, bars.days.single { it.date == today }.spent)
+
+        val m = render(runBlocking { com.simbio.don.app.widget.WeekWidget().views(context, 1, 378f, 211f) }, 378, 211, "w11_week_4x2")
+        assertEquals(View.VISIBLE, m.findViewById<View>(R.id.widget_chart).visibility)
+        assertEquals(View.VISIBLE, m.findViewById<View>(R.id.widget_today_box).visibility)
+        assertEquals(View.GONE, m.findViewById<View>(R.id.widget_today).visibility)
+        assertTrue(m.text(R.id.widget_today_label).isNotBlank() && m.text(R.id.widget_today_value).endsWith("원"))
+        assertTrue(m.text(R.id.widget_sub_right).endsWith("남음") || m.text(R.id.widget_sub_right) == "오늘이 마지막 날")
+        // 그림은 위젯 안에 들어간다
+        val chart = m.findViewById<View>(R.id.widget_chart)
+        assertTrue("그림 높이 ${chart.height}", chart.height > 0 && chart.bottom <= (211 * context.resources.displayMetrics.density).toInt())
+        assertTrue(m.findViewById<View>(R.id.widget_chart).contentDescription.toString().contains("12,000원"))
+
+        val l = render(runBlocking { com.simbio.don.app.widget.WeekWidget().views(context, 1, 378f, 360f) }, 378, 360, "w12_week_tall")
+        assertEquals(View.VISIBLE, l.findViewById<View>(R.id.widget_recent).visibility)
+        assertTrue(l.text(R.id.widget_r1_label).contains("카페"))
+        assertEquals("−12,000원", l.text(R.id.widget_r1_amount))
+
+        // 작은 위젯은 예전 그대로 (오늘 남은 돈 한 줄)
+        val s = render(runBlocking { com.simbio.don.app.widget.WeekWidget().views(context, 1, 250f, 130f) }, 250, 130, "w13_week_small")
+        assertEquals(View.GONE, s.findViewById<View>(R.id.widget_chart).visibility)
+        assertTrue(s.text(R.id.widget_today).startsWith("오늘"))
+
+        // 어둡게 · 투명 (사용자 화면처럼)
+        UiPrefs.setWidgetTheme(context, com.simbio.don.app.ui.ThemeMode.DARK)
+        UiPrefs.setWidgetOpacity(context, 0)
+        render(runBlocking { com.simbio.don.app.widget.WeekWidget().views(context, 1, 378f, 211f) }, 378, 211, "w14_week_4x2_clear", busy = true)
+        UiPrefs.setWidgetOpacity(context, 100)
+        render(runBlocking { com.simbio.don.app.widget.WeekWidget().views(context, 1, 378f, 211f) }, 378, 211, "w15_week_4x2_dark")
+    }
+
+    /** 0.51: 최근 기록 위젯 — 높이만큼 줄이 늘고, 앱 가계부처럼 금액 색·부호 */
+    @Test
+    fun 최근_기록_위젯() {
+        seed()
+        assertEquals(4, com.simbio.don.app.widget.RecentWidget.rows(211f))
+        assertEquals(1, com.simbio.don.app.widget.RecentWidget.rows(80f))
+        assertEquals(6, com.simbio.don.app.widget.RecentWidget.rows(600f))
+        val v = render(runBlocking { com.simbio.don.app.widget.RecentWidget().views(context, 5, 378f, 211f) }, 378, 211, "w16_recent_4x2")
+        assertEquals("카페", v.text(R.id.widget_row1_label))
+        assertEquals("−12,000원", v.text(R.id.widget_row1_amount))
+        assertTrue(v.text(R.id.widget_row1_meta) == "오늘" || Regex("\\d\\d:\\d\\d").matches(v.text(R.id.widget_row1_meta)))
+        // 어제 점심 45,000원
+        assertEquals("어제", v.text(R.id.widget_row2_meta))
+        assertEquals("점심", v.text(R.id.widget_row2_label))
+        assertEquals(View.VISIBLE, v.findViewById<View>(R.id.widget_row4).visibility)
+        assertEquals(View.GONE, v.findViewById<View>(R.id.widget_row5).visibility)
+        assertTrue(v.text(R.id.widget_sub).startsWith("오늘 쓴 돈 12,000원 · 이번 주 "))
+        // 줄이 위젯 안에 다 들어간다
+        val d = context.resources.displayMetrics.density
+        assertTrue(v.findViewById<View>(R.id.widget_row4).bottom <= (211 * d).toInt())
+        UiPrefs.setWidgetTheme(context, com.simbio.don.app.ui.ThemeMode.DARK)
+        UiPrefs.setWidgetOpacity(context, 0)
+        render(runBlocking { com.simbio.don.app.widget.RecentWidget().views(context, 5, 378f, 211f) }, 378, 211, "w17_recent_4x2_clear", busy = true)
+        UiPrefs.setWidgetOpacity(context, 100)
+        render(runBlocking { com.simbio.don.app.widget.RecentWidget().views(context, 5, 378f, 330f) }, 378, 330, "w18_recent_tall_dark")
+    }
+
+    /** 0.51: 이번 달 한눈에 위젯 — 남은·쓴 생활비, 수입, 페이스, 많이 쓴 분류 */
+    @Test
+    fun 이번_달_위젯() {
+        seed()
+        val home = runBlocking { Widgets.home(context) }!!
+        val s = com.simbio.don.app.widget.MonthWidget.summary(home)
+        assertEquals(home.plan.disposable - home.monthLiving, s.left)
+        assertEquals("🍚 식비", s.bars.categories.first().first)
+        assertTrue(s.pace.startsWith("지난 날 "))
+        val v = render(runBlocking { com.simbio.don.app.widget.MonthWidget().views(context, 6, 378f, 211f) }, 378, 211, "w19_month_4x2")
+        assertEquals(com.simbio.don.budget.Won.format(home.monthLiving), v.text(R.id.widget_s2_value))
+        assertEquals(View.VISIBLE, v.findViewById<View>(R.id.widget_chart).visibility)
+        assertTrue(v.text(R.id.widget_badge).startsWith("월급까지 ") || v.text(R.id.widget_badge) == "오늘 월급날")
+        // 좁으면 줄여 적는다 ("123.5만원")
+        val narrow = render(runBlocking { com.simbio.don.app.widget.MonthWidget().views(context, 6, 250f, 120f) }, 250, 120, "w20_month_small")
+        assertTrue(narrow.text(R.id.widget_s2_value).let { it.endsWith("만원") || it.length <= 7 })
+        assertEquals(View.GONE, narrow.findViewById<View>(R.id.widget_chart).visibility)
+        UiPrefs.setWidgetTheme(context, com.simbio.don.app.ui.ThemeMode.DARK)
+        UiPrefs.setWidgetOpacity(context, 0)
+        render(runBlocking { com.simbio.don.app.widget.MonthWidget().views(context, 6, 378f, 211f) }, 378, 211, "w21_month_4x2_clear", busy = true)
+    }
+
+    @Test
+    fun 새_위젯도_처음_설정_전이면_안내만() {
+        val r = render(runBlocking { com.simbio.don.app.widget.RecentWidget().views(context, 5, 378f, 211f) }, 378, 211, "w0_recent_empty")
+        assertEquals("앱을 열어 처음 설정을 해 주세요", r.text(R.id.widget_sub))
+        assertEquals(View.GONE, r.findViewById<View>(R.id.widget_row1).visibility)
+        val m = render(runBlocking { com.simbio.don.app.widget.MonthWidget().views(context, 6, 378f, 211f) }, 378, 211, "w0_month_empty")
+        assertEquals("앱을 열어 처음 설정을 해 주세요", m.text(R.id.widget_pace))
+        val w = render(runBlocking { com.simbio.don.app.widget.WeekWidget().views(context, 1, 378f, 211f) }, 378, 211, "w0_week_empty")
+        assertEquals("앱을 열어 처음 설정을 해 주세요", w.text(R.id.widget_today))
+        // 설정에서 고를 위젯이 일곱 가지
+        assertEquals(7, com.simbio.don.app.widget.WidgetKind.entries.size)
+    }
+
     /** 0.15: 위젯 색(어둡게)·바탕 투명 — 배경화면 위에 놓인 모습 */
     @Test
     fun 위젯_색과_투명() {
