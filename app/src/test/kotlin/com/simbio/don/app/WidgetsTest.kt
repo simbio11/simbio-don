@@ -244,7 +244,8 @@ class WidgetsTest {
         // 폰 글자를 크게 하면 그림 자리가 줄어든다
         assertTrue(com.simbio.don.app.widget.WeekWidget.plan(378f, 211f, 1.3f).chartH < wide.chartH)
         // 작은 위젯이 넘치면 아래 줄을 빼고 위부터 (+ 버튼이 잘리지 않게), 자리가 남으면 가운데
-        assertTrue(!small.showSub && !small.center)
+        assertTrue(!small.showSub && !small.center && small.tight && small.showBar)
+        assertTrue(!com.simbio.don.app.widget.WeekWidget.plan(250f, 100f).showBar)
         assertTrue(com.simbio.don.app.widget.WeekWidget.plan(250f, 180f).let { !it.chart && it.showSub && it.center })
 
         seed()
@@ -275,6 +276,10 @@ class WidgetsTest {
         val s = render(runBlocking { com.simbio.don.app.widget.WeekWidget().views(context, 1, 250f, 130f) }, 250, 130, "w13_week_small")
         assertEquals(View.GONE, s.findViewById<View>(R.id.widget_chart).visibility)
         assertTrue(s.text(R.id.widget_today).startsWith("오늘"))
+        // 쓴 돈 막대까지 위젯 안쪽에 다 들어간다
+        val bar = s.findViewById<View>(R.id.widget_bar)
+        val content = s.findViewById<View>(R.id.widget_content)
+        assertTrue("막대 아래 ${bar.bottom} / ${content.height - content.paddingBottom}", bar.bottom <= content.height - content.paddingBottom)
 
         // 어둡게 · 투명 (사용자 화면처럼)
         UiPrefs.setWidgetTheme(context, com.simbio.don.app.ui.ThemeMode.DARK)

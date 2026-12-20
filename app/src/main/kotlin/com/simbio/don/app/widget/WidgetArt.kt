@@ -241,7 +241,8 @@ object WidgetArt {
         val top = valueH
         val bottom = h - labelH
         val barsH = (bottom - top).coerceAtLeast(1f)
-        val barW = (cw * 0.46f).coerceIn(4f * d, 20f * d)
+        // 그림이 낮으면 막대를 가늘게 (굵으면 적게 쓴 날이 모두 같은 동그라미로 보인다)
+        val barW = (cw * 0.46f).coerceIn(4f * d, 20f * d).coerceAtMost((barsH * 0.26f).coerceAtLeast(4f * d))
         val r = barW / 2
         // 높이 기준: 가장 많이 쓴 날·하루 몫 (앞날이 있으면 남은 날 몫도). 마지막 날의 "오늘 몫"(이번 주 남은 돈 전부)은 빼야 막대가 납작해지지 않는다
         val hasFuture = b.days.any { it.date.isAfter(b.today) }

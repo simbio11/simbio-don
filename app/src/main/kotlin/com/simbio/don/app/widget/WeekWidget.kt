@@ -39,6 +39,9 @@ class WeekWidget : DonWidget() {
         val barW: Float,
         val showSub: Boolean = true,
         val center: Boolean = false,
+        /** 작은 위젯이 빠듯하면 안쪽 여백을 줄인다 (위 10 · 아래 6) */
+        val tight: Boolean = false,
+        val showBar: Boolean = true,
     )
 
     companion object {
@@ -47,7 +50,7 @@ class WeekWidget : DonWidget() {
 
         /**
          * 레이아웃의 높이(dp, 글자는 폰 글자 크기[fontScale]만큼)로 칸을 나눈다 — 실제 그린 위젯(4×2)에서 잰 값:
-         * 안쪽 여백 14+12, 제목 줄 34(+ 버튼), 금액 줄 43(오늘 남은 돈을 옆에 두면)·36, 오늘 줄 19(옆에 두면 0),
+         * 안쪽 여백 14+12, 제목 줄 34(+ 버튼), 금액 줄 43(오늘 남은 돈을 옆에 두면)·39, 오늘 줄 19(옆에 두면 0),
          * 쓴 돈 막대 16(그림이 있으면 뺌 — 그림이 같은 걸 보여 줌), 아래 줄 6+18, 그림 위 8, 최근 기록 8 + 22×3.
          * 그림은 4dp 낮게 그린다 (조금 남으면 위아래로 비고, 모자라면 옆이 줄어들어서). 그림이 40dp보다 낮으면 넣지 않는다.
          */
@@ -57,15 +60,18 @@ class WeekWidget : DonWidget() {
             val side = widthDp >= 280f
             val recent = if (heightDp >= 300f && widthDp >= 250f) 3 else 0
             val subRow = 6f + 18f * fs
-            val fixed = 26f + 34f + (if (side) 43f * fs else 36f * fs + 19f * fs) + 8f + subRow + (if (recent > 0) 8f + 22f * recent else 0f) + 4f
+            val fixed = 26f + 34f + (if (side) 43f * fs else 39f * fs + 19f * fs) + 8f + subRow + (if (recent > 0) 8f + 22f * recent else 0f) + 4f
             val chartH = heightDp - fixed
             val chart = heightDp >= 150f && chartH >= 40f
             if (chart) return Layout(true, side, recent, inner, chartH, inner)
             // 그림 없이 글자만: 아래 줄까지 들어가면 넣고, 남으면 위아래 가운데로
-            val withSub = 26f + 34f + 36f * fs + 19f * fs + 16f + subRow
+            val withSub = 26f + 34f + 39f * fs + 19f * fs + 16f + subRow
             val noSub = withSub - subRow
             val showSub = heightDp >= withSub
-            return Layout(false, false, 0, inner, 0f, inner, showSub, heightDp >= (if (showSub) withSub else noSub))
+            val center = heightDp >= (if (showSub) withSub else noSub)
+            // 그래도 넘치면 여백을 10dp 줄이고, 그래도 안 되면 쓴 돈 막대도 뺀다
+            val tight = !showSub && !center
+            return Layout(false, false, 0, inner, 0f, inner, showSub, center, tight, !tight || heightDp >= noSub - 10f)
         }
 
         /** 이번 주 막대: 날마다 이번 주 예산에서 쓴 돈 (장부와 같은 셈 — 더하면 이번 주 쓴 돈) */
@@ -99,8 +105,12 @@ class WeekWidget : DonWidget() {
             v.setViewVisibility(R.id.widget_recent, View.GONE)
             // 그림이 없고 자리가 남으면 글자 묶음을 위아래 가운데로 (아래만 비어 보이지 않게). 넘치면 위부터
             v.setInt(R.id.widget_content, "setGravity", if (lay.center) Gravity.CENTER_VERTICAL else Gravity.TOP)
-            v.setViewVisibility(R.id.widget_bar, View.VISIBLE)
+            v.setViewVisibility(R.id.widget_bar, if (lay.showBar) View.VISIBLE else View.GONE)
             v.setViewVisibility(R.id.widget_sub, if (lay.showSub) View.VISIBLE else View.GONE)
+            if (lay.tight) {
+                fun px(dp: Int) = (dp * density).toInt()
+                v.setViewPadding(R.id.widget_content, px(18), px(10), px(14), px(6))
+            }
             v.setOnClickPendingIntent(R.id.widget_root, Widgets.open(context, null, 0))
             v.setOnClickPendingIntent(R.id.widget_add, Widgets.open(context, MainActivity.ACTION_ADD, 1))
             val week = home?.currentWeek
