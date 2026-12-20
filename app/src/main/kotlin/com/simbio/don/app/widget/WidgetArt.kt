@@ -236,13 +236,16 @@ object WidgetArt {
         val n = b.days.size.coerceAtLeast(1)
         val cw = w.toFloat() / n
         val labelH = 15f * d
-        val valueH = if (cw >= 24 * d) 12f * d else 0f
+        // 낮으면 막대 위 금액은 빼고 막대를 키운다
+        val valueH = if (cw >= 24 * d && h >= 56 * d) 12f * d else 0f
         val top = valueH
         val bottom = h - labelH
         val barsH = (bottom - top).coerceAtLeast(1f)
         val barW = (cw * 0.46f).coerceIn(4f * d, 20f * d)
         val r = barW / 2
-        val scale = maxOf(b.days.maxOfOrNull { it.spent } ?: 0L, (b.share * 1.25f).toLong(), (b.ahead * 1.25f).toLong(), 1L).toFloat()
+        // 높이 기준: 가장 많이 쓴 날·하루 몫 (앞날이 있으면 남은 날 몫도). 마지막 날의 "오늘 몫"(이번 주 남은 돈 전부)은 빼야 막대가 납작해지지 않는다
+        val hasFuture = b.days.any { it.date.isAfter(b.today) }
+        val scale = maxOf(b.days.maxOfOrNull { it.spent } ?: 0L, b.share, if (hasFuture) b.ahead else 0L, 1L) * 1.15f
         fun y(amount: Long) = bottom - (amount.coerceAtLeast(0) / scale) * barsH
         val fill = Paint(Paint.ANTI_ALIAS_FLAG)
         val rect = RectF()
@@ -257,7 +260,7 @@ object WidgetArt {
             c.drawRoundRect(rect, r, r, fill)
             if (bar.date.isAfter(b.today) && b.ahead > 0) {
                 fill.color = withAlphaOf(st.real, 0x4D)
-                rect.set(cx - barW / 2, y(b.ahead).coerceAtMost(bottom - barW), cx + barW / 2, bottom)
+                rect.set(cx - barW / 2, y(b.ahead).coerceAtMost(bottom - barW).coerceAtLeast(top), cx + barW / 2, bottom)
                 c.drawRoundRect(rect, r, r, fill)
             }
         }
@@ -284,7 +287,7 @@ object WidgetArt {
                     isToday -> st.real
                     else -> withAlphaOf(st.real, 0xA6)
                 }
-                rect.set(cx - barW / 2, y(bar.spent).coerceAtMost(bottom - barW), cx + barW / 2, bottom)
+                rect.set(cx - barW / 2, y(bar.spent).coerceAtMost(bottom - barW).coerceAtLeast(top), cx + barW / 2, bottom)
                 c.drawRoundRect(rect, r, r, fill)
                 if (valueH > 0) {
                     value.color = if (over) st.expense else if (isToday) st.real else st.inkMuted

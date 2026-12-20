@@ -21,30 +21,51 @@ class WeekWidget : DonWidget() {
 
     override suspend fun views(context: Context, id: Int, widthDp: Float, heightDp: Float): RemoteViews {
         val home = Widgets.home(context)
-        val lay = plan(widthDp, heightDp)
+        val lay = plan(widthDp, heightDp, context.resources.configuration.fontScale)
         val recent = if (home != null && lay.recent > 0) DonRepository.get(context).recentEntries(home.today, lay.recent) else emptyList()
         return render(context, home, widthDp, heightDp, recent)
     }
 
-    /** 크기에 따른 배치: 막대 그림을 넣을지, 오늘 남은 돈을 금액 옆에 둘지, 최근 기록 몇 줄 */
-    data class Layout(val chart: Boolean, val sideToday: Boolean, val recent: Int, val chartW: Float, val chartH: Float, val barW: Float)
+    /**
+     * 크기에 따른 배치: 막대 그림을 넣을지, 오늘 남은 돈을 금액 옆에 둘지, 최근 기록 몇 줄,
+     * (그림 없을 때) 아래 "쓴 돈 / 예산" 줄을 넣을지, 글자 묶음을 위아래 가운데로 둘지
+     */
+    data class Layout(
+        val chart: Boolean,
+        val sideToday: Boolean,
+        val recent: Int,
+        val chartW: Float,
+        val chartH: Float,
+        val barW: Float,
+        val showSub: Boolean = true,
+        val center: Boolean = false,
+    )
 
     companion object {
         /** 기록이 바뀐 뒤 부른다. 위젯이 없으면 아무것도 안 한다. */
         fun refresh(context: Context) = Widgets.refresh(context)
 
         /**
-         * 레이아웃의 고정 높이(dp)로 막대 그림 자리를 잰다: 안쪽 여백 14+12, 제목 줄 34, 금액 34, 오늘 줄 18(금액 옆이면 0),
-         * 그림 위 8, 쓴 돈 막대 16, 아래 줄 21, 최근 기록 8 + 22×3. 그림이 50dp보다 낮으면 넣지 않는다.
+         * 레이아웃의 높이(dp, 글자는 폰 글자 크기[fontScale]만큼)로 칸을 나눈다 — 실제 그린 위젯(4×2)에서 잰 값:
+         * 안쪽 여백 14+12, 제목 줄 34(+ 버튼), 금액 줄 43(오늘 남은 돈을 옆에 두면)·36, 오늘 줄 19(옆에 두면 0),
+         * 쓴 돈 막대 16(그림이 있으면 뺌 — 그림이 같은 걸 보여 줌), 아래 줄 6+18, 그림 위 8, 최근 기록 8 + 22×3.
+         * 그림은 4dp 낮게 그린다 (조금 남으면 위아래로 비고, 모자라면 옆이 줄어들어서). 그림이 40dp보다 낮으면 넣지 않는다.
          */
-        fun plan(widthDp: Float, heightDp: Float): Layout {
+        fun plan(widthDp: Float, heightDp: Float, fontScale: Float = 1f): Layout {
+            val fs = fontScale.coerceIn(0.85f, 2f)
             val inner = (widthDp - 32f).coerceAtLeast(60f)
-            val sideToday = widthDp >= 280f && heightDp >= 150f
+            val side = widthDp >= 280f
             val recent = if (heightDp >= 300f && widthDp >= 250f) 3 else 0
-            val fixed = 26f + 34f + 34f + (if (sideToday) 0f else 18f) + 8f + 16f + 21f + (if (recent > 0) 8f + 22f * recent else 0f)
+            val subRow = 6f + 18f * fs
+            val fixed = 26f + 34f + (if (side) 43f * fs else 36f * fs + 19f * fs) + 8f + subRow + (if (recent > 0) 8f + 22f * recent else 0f) + 4f
             val chartH = heightDp - fixed
-            val chart = heightDp >= 150f && chartH >= 50f
-            return Layout(chart, sideToday && chart, if (chart) recent else 0, inner, chartH.coerceAtLeast(0f), inner)
+            val chart = heightDp >= 150f && chartH >= 40f
+            if (chart) return Layout(true, side, recent, inner, chartH, inner)
+            // 그림 없이 글자만: 아래 줄까지 들어가면 넣고, 남으면 위아래 가운데로
+            val withSub = 26f + 34f + 36f * fs + 19f * fs + 16f + subRow
+            val noSub = withSub - subRow
+            val showSub = heightDp >= withSub
+            return Layout(false, false, 0, inner, 0f, inner, showSub, heightDp >= (if (showSub) withSub else noSub))
         }
 
         /** 이번 주 막대: 날마다 이번 주 예산에서 쓴 돈 (장부와 같은 셈 — 더하면 이번 주 쓴 돈) */
@@ -60,7 +81,7 @@ class WeekWidget : DonWidget() {
         /** 테스트·미리보기: 크기를 안 주면 예전 크기(작은 위젯) */
         internal fun render(context: Context, home: HomeState?, widthDp: Float = 250f, heightDp: Float = 130f, recent: List<EntryEntity> = emptyList()): RemoteViews {
             val st = WidgetStyle.of(context)
-            val lay = plan(widthDp, heightDp)
+            val lay = plan(widthDp, heightDp, context.resources.configuration.fontScale)
             val density = context.resources.displayMetrics.density
             val v = RemoteViews(context.packageName, Widgets.layout(st, R.layout.widget_week, R.layout.widget_week_clear))
             Widgets.background(v, st)
@@ -76,8 +97,10 @@ class WeekWidget : DonWidget() {
             v.setViewVisibility(R.id.widget_range, View.GONE)
             v.setViewVisibility(R.id.widget_sub_right, View.GONE)
             v.setViewVisibility(R.id.widget_recent, View.GONE)
-            // 그림이 없으면 글자 묶음을 위아래 가운데로 (아래만 비어 보이지 않게)
-            v.setInt(R.id.widget_content, "setGravity", Gravity.CENTER_VERTICAL)
+            // 그림이 없고 자리가 남으면 글자 묶음을 위아래 가운데로 (아래만 비어 보이지 않게). 넘치면 위부터
+            v.setInt(R.id.widget_content, "setGravity", if (lay.center) Gravity.CENTER_VERTICAL else Gravity.TOP)
+            v.setViewVisibility(R.id.widget_bar, View.VISIBLE)
+            v.setViewVisibility(R.id.widget_sub, if (lay.showSub) View.VISIBLE else View.GONE)
             v.setOnClickPendingIntent(R.id.widget_root, Widgets.open(context, null, 0))
             v.setOnClickPendingIntent(R.id.widget_add, Widgets.open(context, MainActivity.ACTION_ADD, 1))
             val week = home?.currentWeek
@@ -116,6 +139,8 @@ class WeekWidget : DonWidget() {
                 if (b != null) {
                     v.setViewVisibility(R.id.widget_chart, View.VISIBLE)
                     v.setInt(R.id.widget_content, "setGravity", Gravity.TOP)
+                    // 쓴 돈 막대는 그림이 대신한다 (그만큼 그림을 키움)
+                    v.setViewVisibility(R.id.widget_bar, View.GONE)
                     v.setImageViewBitmap(R.id.widget_chart, WidgetArt.week(b, lay.chartW, lay.chartH, density, st))
                     v.setContentDescription(R.id.widget_chart, describe(b))
                     val w = week.week

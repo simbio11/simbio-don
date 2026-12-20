@@ -239,6 +239,13 @@ class WidgetsTest {
         // 더 크면 최근 기록 3줄
         val tall = com.simbio.don.app.widget.WeekWidget.plan(378f, 360f)
         assertTrue(tall.chart && tall.recent == 3)
+        // 런처가 조금 낮게 알려 줘도(약 190dp) 그림은 들어간다
+        assertTrue(com.simbio.don.app.widget.WeekWidget.plan(378f, 190f).chart)
+        // 폰 글자를 크게 하면 그림 자리가 줄어든다
+        assertTrue(com.simbio.don.app.widget.WeekWidget.plan(378f, 211f, 1.3f).chartH < wide.chartH)
+        // 작은 위젯이 넘치면 아래 줄을 빼고 위부터 (+ 버튼이 잘리지 않게), 자리가 남으면 가운데
+        assertTrue(!small.showSub && !small.center)
+        assertTrue(com.simbio.don.app.widget.WeekWidget.plan(250f, 180f).let { !it.chart && it.showSub && it.center })
 
         seed()
         val home = runBlocking { Widgets.home(context) }!!

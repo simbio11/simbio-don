@@ -30,7 +30,7 @@ class RecentWidget : DonWidget() {
     override suspend fun views(context: Context, id: Int, widthDp: Float, heightDp: Float): RemoteViews {
         val home = Widgets.home(context)
         val today = home?.today ?: LocalDate.now()
-        val list = if (home == null) emptyList() else DonRepository.get(context).recentEntries(today, rows(heightDp))
+        val list = if (home == null) emptyList() else DonRepository.get(context).recentEntries(today, rows(heightDp, context.resources.configuration.fontScale))
         return render(context, home, list, heightDp)
     }
 
@@ -51,8 +51,9 @@ class RecentWidget : DonWidget() {
         /** 가장 많이 보일 줄 */
         val MAX_ROWS: Int get() = ROWS.size
 
-        /** 위아래 여백 24 + 제목 두 줄 38 + 줄마다 34dp(틈 4 포함)로 몇 줄 들어가는지 (1~6) */
-        fun rows(heightDp: Float): Int = ((heightDp - 24f - 38f - 4f) / 34f).toInt().coerceIn(1, MAX_ROWS)
+        /** 위아래 여백 24 + 제목 두 줄 38(폰 글자 크기만큼) + 줄마다 34dp(틈 4 포함)로 몇 줄 들어가는지 (1~6) */
+        fun rows(heightDp: Float, fontScale: Float = 1f): Int =
+            ((heightDp - 28f - 38f * fontScale.coerceIn(0.85f, 2f)) / 34f).toInt().coerceIn(1, MAX_ROWS)
 
         /** "☕ 스타벅스 · 14:20 · −4,500원" — 오늘은 시각(모르면 "오늘"), 어제는 "어제", 그 전은 "12/18" */
         fun line(e: EntryEntity, today: LocalDate): Line {
@@ -93,7 +94,7 @@ class RecentWidget : DonWidget() {
             v.setOnClickPendingIntent(R.id.widget_add, Widgets.open(context, MainActivity.ACTION_ADD, 17))
             v.setTextViewText(R.id.widget_sub, subtitle(home))
             val today = home?.today ?: LocalDate.now()
-            val n = rows(heightDp)
+            val n = rows(heightDp, context.resources.configuration.fontScale)
             ROWS.forEachIndexed { i, ids ->
                 val row = ids[0]
                 val bg = ids[1]
@@ -152,8 +153,9 @@ class MonthWidget : DonWidget() {
     )
 
     companion object {
-        /** 그림 자리: 양옆 여백 34, 고정 높이(여백 26 + 제목 18 + 숫자 44 + 페이스 21 + 그림 위 6) */
-        fun chartSize(widthDp: Float, heightDp: Float): Pair<Float, Float> = (widthDp - 34f).coerceAtLeast(80f) to (heightDp - 115f)
+        /** 그림 자리: 양옆 여백 34, 고정 높이 — 여백 26 + 제목 18 + 숫자 6+38 + 페이스 6+15 + 그림 위 6 (글자는 폰 글자 크기만큼) */
+        fun chartSize(widthDp: Float, heightDp: Float, fontScale: Float = 1f): Pair<Float, Float> =
+            (widthDp - 34f).coerceAtLeast(80f) to (heightDp - 44f - 71f * fontScale.coerceIn(0.85f, 2f))
 
         fun summary(home: HomeState): Summary {
             val disposable = home.plan.disposable
@@ -218,7 +220,7 @@ class MonthWidget : DonWidget() {
             v.setTextViewText(R.id.widget_s3_value, money(s.income))
             v.setTextViewText(R.id.widget_pace, s.pace)
             v.setTextColor(R.id.widget_pace, if (home.plan.disposable <= 0) st.inkMuted else if (s.paceGood) st.good else st.expense)
-            val (cw, ch) = chartSize(widthDp, heightDp)
+            val (cw, ch) = chartSize(widthDp, heightDp, context.resources.configuration.fontScale)
             if (ch < 30f) {
                 v.setViewVisibility(R.id.widget_chart, View.GONE)
             } else {
