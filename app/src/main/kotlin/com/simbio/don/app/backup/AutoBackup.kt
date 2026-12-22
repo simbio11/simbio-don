@@ -108,7 +108,13 @@ object AutoBackup {
      * [previous] = 지난 백업의 기록 수 (0 = 모름 → 폴더의 가장 새 자동 백업에서 셈, null = 비교 안 함 — '지금 백업'으로 사용자가 확인)
      */
     fun writeTo(dir: SyncDir, json: String, date: LocalDate, previous: Int?): Written {
-        val data = Backup.decode(json)
+        val data = try {
+            Backup.decode(json)
+        } catch (e: Backup.BadBackup) {
+            // 설정이 없는 빈 가계부는 복원도 못 하는 파일 — 쓰지 않고 건너뜀
+            if ((JSONObject(json).optJSONArray("settings")?.length() ?: 0) == 0) throw NotSetUp()
+            throw e
+        }
         if (data.settings.isEmpty()) throw NotSetUp()
         val entries = data.entries.size
         val name = fileName(date)
