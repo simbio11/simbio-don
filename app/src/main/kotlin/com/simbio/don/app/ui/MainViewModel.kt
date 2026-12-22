@@ -284,6 +284,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             getApplication<Application>().contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray(Charsets.UTF_8)) }
                 ?: error("파일을 열 수 없어요")
         }.isSuccess
+        if (ok) com.simbio.don.app.backup.AutoBackup.markManual(getApplication())
         kotlinx.coroutines.withContext(Dispatchers.Main) { done(ok) }
     }
 

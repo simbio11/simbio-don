@@ -166,6 +166,8 @@ fun OnboardingScreen(
     listenerEnabled: Boolean = false,
     onOpenListenerSettings: () -> Unit = {},
     installedApps: List<InstalledApp> = emptyList(),
+    /** 백업 파일로 되살리기 (새 폰·앱 데이터를 지운 뒤) — 없으면 버튼을 안 보인다 */
+    onRestore: (() -> Unit)? = null,
     onDone: (OnboardingResult) -> Unit,
 ) {
     var step by remember { mutableStateOf(Step.WELCOME) }
@@ -270,7 +272,7 @@ fun OnboardingScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 when (s) {
-                    Step.WELCOME -> Welcome()
+                    Step.WELCOME -> Welcome(onRestore)
                     Step.NAME -> {
                         StepTitle(
                             "내 이름",
@@ -493,7 +495,7 @@ fun OnboardingScreen(
 }
 
 @Composable
-private fun Welcome() {
+private fun Welcome(onRestore: (() -> Unit)? = null) {
     Spacer(Modifier.height(24.dp))
     AppName(36.sp)
     Text(TAGLINE, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = DonColors.Real)
@@ -513,6 +515,16 @@ private fun Welcome() {
         }
     }
     Text("입력한 내용은 이 폰에만 저장되고 어디로도 보내지 않아요.", fontSize = 12.sp, color = DonColors.InkMuted)
+    if (onRestore != null) {
+        Column(Modifier.fillMaxWidth().card().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("예전에 쓰던 Midas가 있나요?", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = DonColors.Ink)
+            Text(
+                "폰을 바꿨거나 앱 데이터를 지웠다면, 백업 파일(직접 만든 것이나 자동 백업 Midas_자동백업_날짜.json)을 골라 그대로 되살려요.",
+                fontSize = 13.sp, color = DonColors.InkSoft,
+            )
+            SubButton(onClick = onRestore, modifier = Modifier.fillMaxWidth()) { Text("백업 파일로 되살리기") }
+        }
+    }
 }
 
 /** 알림을 자동으로 적을 앱 고르기: 결제·은행 앱은 위에 미리 골라 두고, 나머지는 찾아서 고른다 */

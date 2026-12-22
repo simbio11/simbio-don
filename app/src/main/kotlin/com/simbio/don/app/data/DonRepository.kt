@@ -4986,6 +4986,9 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
 
     // ── 백업·복원 ─────────────────────────────────────────────
 
+    /** 처음 설정을 마쳤는지 (자동 백업이 빈 가계부로 예전 백업을 밀어내지 않게) */
+    suspend fun isSetUp(): Boolean = dao.settingsNow() != null
+
     /** 모든 기록을 JSON 한 덩어리로 (이 폰 안에서 파일로 저장한다) */
     suspend fun exportBackup(now: LocalDateTime): String = Backup.encode(
         Backup.Data(

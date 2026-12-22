@@ -682,7 +682,9 @@ fun SettingsScreen(
         PcSyncCard(onPcSend)
 
         RealCard("백업·복원") {
-            Text("백업 파일에는 모든 기록·설정·자산·내 방이 들어가요. 폰을 바꿀 때 파일을 옮겨서 복원하세요. 파일은 고른 곳에만 저장되고 어디로도 보내지 않아요.", fontSize = 13.sp, color = DonColors.InkSoft)
+            AutoBackupSection()
+            Divider(Modifier.padding(vertical = 4.dp))
+            Text("직접 백업 — 백업 파일에는 모든 기록·설정·자산·내 방이 들어가요. 폰을 바꿀 때 파일을 옮겨서 복원하세요. 파일은 고른 곳에만 저장되고 어디로도 보내지 않아요.", fontSize = 13.sp, color = DonColors.InkSoft)
             SubButton(onClick = onBackup, modifier = Modifier.fillMaxWidth()) {
                 Icon(UiIcon.UPLOAD, 18.dp, DonColors.InkSoft)
                 Text("백업 파일 만들기")
@@ -834,6 +836,99 @@ private fun WidgetPreview(theme: ThemeMode, opacity: Int) {
             Text("이번 주 남은 돈", fontSize = 11.sp, color = androidx.compose.ui.graphics.Color(st.inkMuted))
             Text("183,000원", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color(st.ink))
             Text("오늘은 26,000원까지", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color(st.real))
+        }
+    }
+}
+
+/**
+ * 자동 백업 (0.52) — 매일 새벽 고른 폴더에 백업 파일을 저절로 만들고, 마지막으로 백업한 날을 늘 보여 준다.
+ * 폰을 잃어도 되살리려면 폰 밖으로 옮겨지는 폴더(Syncthing으로 PC와 맞추는 폴더 등)여야 한다 — Midas는 인터넷을 안 쓴다
+ */
+@Composable
+fun AutoBackupSection() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var cfg by remember { mutableStateOf(com.simbio.don.app.backup.AutoBackup.config(ctx)) }
+    remember { com.simbio.don.app.backup.AutoBackup.lastStatus(ctx) }
+    val status by com.simbio.don.app.backup.AutoBackup.status.collectAsState()
+    val pcFolder = remember { com.simbio.don.app.pc.PcSync.config(ctx).folder }
+    var busy by remember { mutableStateOf(false) }
+    fun backupNow() {
+        busy = true
+        com.simbio.don.app.backup.AutoBackup.runNow(ctx) { busy = false }
+    }
+    fun change(next: com.simbio.don.app.backup.AutoBackup.Config, now: Boolean) {
+        cfg = next
+        com.simbio.don.app.backup.AutoBackup.save(ctx, next)
+        if (now && next.ready) backupNow()
+    }
+    val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            runCatching {
+                ctx.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            }
+            change(cfg.copy(on = true, target = com.simbio.don.app.backup.AutoBackup.Target.FOLDER, folder = uri.toString()), now = true)
+        }
+    }
+    // 마지막 백업 (자동·직접 중 늦은 것)
+    remember { com.simbio.don.app.backup.AutoBackup.lastBackupAt(ctx) }
+    val last by com.simbio.don.app.backup.AutoBackup.lastAt.collectAsState()
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("자동 백업", fontSize = 15.sp, color = DonColors.Ink)
+            Text(
+                "매일 새벽 3시쯤 고른 폴더에 백업 파일을 저절로 만들어요. 최근 7개와 달마다 하나씩(6달) 남기고 오래된 건 지워요.",
+                fontSize = 12.sp, color = DonColors.InkMuted,
+            )
+        }
+        Switch(
+            checked = cfg.on,
+            onCheckedChange = { on -> change(cfg.copy(on = on), now = on) },
+            modifier = Modifier.semantics { contentDescription = "자동 백업" },
+        )
+    }
+    if (last == 0L) {
+        com.simbio.don.app.ui.kit.WarnLine("아직 백업한 적이 없어요")
+    } else {
+        val stale = System.currentTimeMillis() - last > 3 * 24 * 3_600_000L
+        Text(
+            "마지막 백업: ${com.simbio.don.app.backup.AutoBackup.shortDate(last)} (${com.simbio.don.app.backup.AutoBackup.ago(last)})",
+            fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (stale) DonColors.Warn else DonColors.Ink,
+        )
+    }
+    if (cfg.on) {
+        if (cfg.target == com.simbio.don.app.backup.AutoBackup.Target.NONE) {
+            Text("어디에 둘지 골라 주세요", fontSize = 13.sp, color = DonColors.Warn)
+        } else {
+            Text("저장할 곳: ${com.simbio.don.app.backup.AutoBackup.label(ctx, cfg)}", fontSize = 13.sp, color = DonColors.Ink)
+        }
+        Text(
+            "폰을 잃어도 되살리려면 폰 밖으로 옮겨지는 폴더여야 해요 — PC와 Syncthing으로 맞추는 폴더라면 PC에도 그대로 남아요. " +
+                "백업 파일엔 알림 글·메모까지 다 들어 있으니 내 폰·내 PC에만 두세요.",
+            fontSize = 12.sp, color = DonColors.InkMuted,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SubButton(onClick = { pick.launch(null) }, modifier = Modifier.weight(1f)) {
+                Text(if (cfg.target == com.simbio.don.app.backup.AutoBackup.Target.FOLDER) "다른 폴더" else "폴더 고르기")
+            }
+            if (pcFolder.isNotBlank() && cfg.target != com.simbio.don.app.backup.AutoBackup.Target.PC) {
+                SubButton(onClick = { change(cfg.copy(target = com.simbio.don.app.backup.AutoBackup.Target.PC), now = true) }, modifier = Modifier.weight(1f)) {
+                    Text("PC 폴더에 두기")
+                }
+            }
+        }
+        if (cfg.target == com.simbio.don.app.backup.AutoBackup.Target.PC) Text(
+            "'PC로 보내기'에서 고른 Syncthing 폴더 안 Midas 자리(devices/dont/backup)에 둬요. PC 하루판은 이 파일을 읽지 않고, Syncthing이 PC로 옮기기만 해요.",
+            fontSize = 12.sp, color = DonColors.InkMuted,
+        )
+        if (cfg.ready) SubButton(onClick = { backupNow() }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+            Text(if (busy) "백업하는 중…" else "지금 백업")
+        }
+        status?.let { s ->
+            Text(
+                (if (s.ok) "✓ " else "⚠ ") + "${com.simbio.don.app.backup.AutoBackup.shortDate(s.at)} · ${if (s.auto) "자동" else "지금 백업"} · ${s.message}",
+                fontSize = 12.sp, color = if (s.ok) DonColors.InkMuted else DonColors.Warn,
+            )
+            s.note?.let { com.simbio.don.app.ui.kit.WarnLine(it, fontSize = 12) }
         }
     }
 }

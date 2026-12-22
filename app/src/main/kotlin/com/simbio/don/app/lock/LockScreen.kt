@@ -116,13 +116,19 @@ fun LockScreen(onUnlock: () -> Unit) {
 /** 새 암호 정하기: 두 번 넣어 확인 */
 @Composable
 fun SetPinScreen(onDone: (String) -> Unit, onCancel: () -> Unit) {
+    val context = LocalContext.current
+    // 암호를 잊으면 앱 데이터를 지우고 백업으로 되살려야 한다 — 자동 백업이 켜져 있는지 함께 (0.52)
+    val forgot = remember {
+        if (com.simbio.don.app.backup.AutoBackup.config(context).ready) "암호를 잊으면 앱 데이터를 지우고 자동 백업 파일로 되살려요."
+        else "암호를 잊으면 앱 데이터를 지워야 해요. 설정 › 백업·복원에서 자동 백업을 켜 두세요."
+    }
     var first by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f)) {
             PinPad(
                 if (first == null) "새 암호 4자리" else "한 번 더 넣어 주세요",
-                message ?: "암호를 잊으면 앱 데이터를 지워야 해요. 백업 파일을 만들어 두세요.",
+                message ?: forgot,
                 message != null,
             ) { pin ->
                 val f = first

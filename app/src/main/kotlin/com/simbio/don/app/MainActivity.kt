@@ -212,6 +212,9 @@ class MainActivity : ComponentActivity() {
 
         /** 이번 달 한눈에 위젯 → 통계 */
         const val ACTION_STATS = "com.simbio.don.action.STATS"
+
+        /** 자동 백업 실패 알림 → 설정 (백업 카드) */
+        const val ACTION_BACKUP = "com.simbio.don.action.BACKUP"
     }
 
     private val vm: MainViewModel by viewModels()
@@ -233,7 +236,7 @@ class MainActivity : ComponentActivity() {
     private fun readShare(intent: Intent?) {
         if (intent?.action == ACTION_ADD) addRequested = true
         val open = intent?.action
-        if (open != null && open in listOf(ACTION_CALENDAR, ACTION_ASSETS, ACTION_LEDGER, ACTION_STATS)) openRequested = open
+        if (open != null && open in listOf(ACTION_CALENDAR, ACTION_ASSETS, ACTION_LEDGER, ACTION_STATS, ACTION_BACKUP)) openRequested = open
         if (intent?.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
             val text = listOfNotNull(intent.getStringExtra(Intent.EXTRA_SUBJECT), intent.getStringExtra(Intent.EXTRA_TEXT)).joinToString("\n")
             if (text.isNotBlank()) shared = SharedTextParser.parse(text)
@@ -296,6 +299,8 @@ class MainActivity : ComponentActivity() {
         if (UiPrefs.effectsAlways(this) && UiPrefs.systemAnimationsOff(this)) runCatching { installFullMotion() }
         readShare(intent)
         if (DailyReminder.isOn(this)) DailyReminder.schedule(this)
+        // 자동 백업: 알람을 다시 걸고, 하루 넘게 못 했으면 지금 (켜 둔 때만)
+        com.simbio.don.app.backup.AutoBackup.onOpen(this)
         locked = AppLock.isOn(this)
         setContent {
             DonTheme {
@@ -430,7 +435,14 @@ class MainActivity : ComponentActivity() {
             AppState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             AppState.NeedsOnboarding -> {
                 val apps = remember { installedApps() }
-                OnboardingScreen(LocalDate.now(), listenerEnabled, ::openListenerSettings, apps) { vm.completeOnboarding(it) }
+                // 새 폰·앱 데이터를 지운 뒤: 처음 설정 대신 백업 파일(자동 백업 포함)로 되살리기
+                val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                    if (uri != null) vm.restoreBackup(uri) { error -> Toast.makeText(this, error ?: "되살렸어요", Toast.LENGTH_LONG).show() }
+                }
+                OnboardingScreen(
+                    LocalDate.now(), listenerEnabled, ::openListenerSettings, apps,
+                    onRestore = { restore.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) },
+                ) { vm.completeOnboarding(it) }
             }
             is AppState.Ready -> CompositionLocalProvider(LocalCharacterLook provides s.home.look) { Main(s.home) }
         }
@@ -477,6 +489,10 @@ class MainActivity : ComponentActivity() {
                 ACTION_STATS -> {
                     screens.clear()
                     tab = Tab.Stats
+                }
+                ACTION_BACKUP -> {
+                    screens.clear()
+                    screens.push(Overlay.Settings)
                 }
             }
             openRequested = null

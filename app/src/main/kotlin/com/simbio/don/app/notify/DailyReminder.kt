@@ -145,6 +145,8 @@ object DailyReminder {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
             if (isOn(context)) schedule(context)
+            // 자동 백업 알람도 다시 (0.52)
+            if (com.simbio.don.app.backup.AutoBackup.config(context).ready) com.simbio.don.app.backup.AutoBackup.schedule(context)
             // 앱 안 캘린더 일정 알림도 다시
             EventReminders.reschedule(context)
             // 7일 참기 알림도 다시

@@ -20,5 +20,6 @@
     <string name="widget_buddy_label">내 캐릭터</string>
     <string name="widget_buddy_description">이번 주 씀씀이에 따라 표정이 바뀌는 내 캐릭터</string>
     <string name="reminder_channel">매일 지출 알림</string>
+    <string name="backup_channel">자동 백업</string>
     <string name="salary_channel">월급 알림</string>
 </resources>
