@@ -33,6 +33,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.OffsetDateTime
 import java.time.YearMonth
 import java.time.ZoneId
 
@@ -47,6 +48,8 @@ import java.time.ZoneId
  *   이름이 이 모양인 파일만 지운다 (손으로 만든 백업·Syncthing 충돌 사본·다른 파일은 안 건드림)
  * - 기록 수가 지난 백업의 절반 밑으로 줄었으면(새 폰에서 복원 전, 실수로 지움) 예전 백업을 지우지 않는다
  * - Midas는 인터넷을 쓰지 않는다. 폰 밖으로 옮기는 건 사용자의 Syncthing·파일 앱
+ * - PC Helios에도 (0.53, [Config.pc]): 백업 암호로 잠근 파일을 'PC로 보내기'와 같은 길로 PC에 — [PcBackup].
+ *   밤에 PC가 꺼져 있을 수 있어서, PC로 보내기가 PC에 닿을 때·앱을 열 때 하루([PcBackup.GAP_MS]) 지났으면 그때 보낸다
  */
 object AutoBackup {
     const val PREFIX = "Midas_자동백업_"
@@ -65,8 +68,10 @@ object AutoBackup {
 
     enum class Target { NONE, PC, FOLDER }
 
-    data class Config(val on: Boolean = false, val target: Target = Target.NONE, val folder: String = "") {
-        val ready: Boolean get() = on && (target == Target.PC || (target == Target.FOLDER && folder.isNotBlank()))
+    /** [pc] = PC Helios에도 잠가서 보낸다 (폴더를 안 골라도 이것만으로 된다) */
+    data class Config(val on: Boolean = false, val target: Target = Target.NONE, val folder: String = "", val pc: Boolean = false) {
+        val folderReady: Boolean get() = target == Target.PC || (target == Target.FOLDER && folder.isNotBlank())
+        val ready: Boolean get() = on && (folderReady || pc)
     }
 
     /** [note] = 백업은 했지만 알아야 할 것 (예전 백업을 남겨 둠) */
@@ -146,8 +151,10 @@ object AutoBackup {
         append(" · 폴더에 ${w.files}개")
     }
 
-    fun keptOldNote(w: Written) =
-        "기록이 ${"%,d".format(w.compared)}건에서 ${"%,d".format(w.entries)}건으로 크게 줄어서 예전 백업은 지우지 않고 남겨 뒀어요. " +
+    fun keptOldNote(w: Written) = keptOldNote(w.compared, w.entries)
+
+    fun keptOldNote(compared: Int, entries: Int, where: String = "") =
+        "기록이 ${"%,d".format(compared)}건에서 ${"%,d".format(entries)}건으로 크게 줄어서 ${where}예전 백업은 지우지 않고 남겨 뒀어요. " +
             "일부러 지운 거라면 '지금 백업'을 한 번 눌러 주세요."
 
     // ── 폰: 설정·상태 ──
@@ -155,8 +162,16 @@ object AutoBackup {
     private const val PREFS = "auto_backup"
     private const val CHANNEL = "backup"
     private const val NOTIFICATION_ID = 31
+    private const val PC_NOTIFICATION_ID = 32
+    /** PC에 이만큼 못 보냈으면 알린다 (PC는 꺼져 있을 때가 많아 하루 이틀은 조용히) */
+    const val PC_OVERDUE_MS = 3 * 24 * 3_600_000L
+    /** PC에 못 보냈으면 이만큼은 다시 안 해 본다 (PC로 보내기는 2분마다라) */
+    private const val PC_RETRY_MS = 30 * 60_000L
 
     val status = MutableStateFlow<Status?>(null)
+
+    /** PC Helios에 보낸 마지막 결과 */
+    val pcStatus = MutableStateFlow<Status?>(null)
 
     /** 마지막으로 백업한 때 (자동·직접 중 늦은 것, 0 = 없음) — 직접 백업한 뒤에도 화면이 바로 따라오게 */
     val lastAt = MutableStateFlow(0L)
@@ -170,14 +185,17 @@ object AutoBackup {
             p.getBoolean("on", false),
             runCatching { Target.valueOf(p.getString("target", null) ?: "NONE") }.getOrDefault(Target.NONE),
             p.getString("folder", "") ?: "",
+            p.getBoolean("pc", false),
         )
     }
 
     fun save(c: Context, cfg: Config) {
         val old = config(c)
-        prefs(c).edit().putBoolean("on", cfg.on).putString("target", cfg.target.name).putString("folder", cfg.folder).apply {
+        prefs(c).edit().putBoolean("on", cfg.on).putString("target", cfg.target.name).putString("folder", cfg.folder).putBoolean("pc", cfg.pc).apply {
             // 다른 곳으로 바꾸면 그 폴더의 백업과 다시 비교한다
             if (old.target != cfg.target || old.folder != cfg.folder) remove("count")
+            // PC로 보내기 시작한 때 — 그때부터 사흘 못 보내면 알린다
+            if (cfg.on && cfg.pc && !(old.on && old.pc)) putLong("pc_since", System.currentTimeMillis())
         }.apply()
         if (cfg.ready) schedule(c) else cancel(c)
     }
@@ -197,8 +215,8 @@ object AutoBackup {
         lastBackupAt(c)
     }
 
-    /** 마지막으로 백업한 때 — 자동·직접 중 늦은 것 (0 = 한 번도 없음). [lastAt]도 맞춘다 */
-    fun lastBackupAt(c: Context): Long = maxOf(lastOkAt(c), manualAt(c)).also { lastAt.value = it }
+    /** 마지막으로 백업한 때 — 자동(폴더·PC)·직접 중 늦은 것 (0 = 한 번도 없음). [lastAt]도 맞춘다 */
+    fun lastBackupAt(c: Context): Long = maxOf(lastOkAt(c), manualAt(c), pcLastOkAt(c)).also { lastAt.value = it }
 
     private fun record(c: Context, s: Status) {
         status.value = s
@@ -207,6 +225,29 @@ object AutoBackup {
                 if (s.ok) putLong("last_ok_at", s.at)
             }.apply()
         lastBackupAt(c)
+    }
+
+    fun pcLastStatus(c: Context): Status? = pcStatus.value ?: prefs(c).let { p ->
+        if (!p.contains("pc_at")) null
+        else Status(p.getLong("pc_at", 0), p.getBoolean("pc_ok", false), p.getString("pc_msg", "") ?: "", p.getBoolean("pc_auto", true), p.getString("pc_note", null))
+    }?.also { pcStatus.value = it }
+
+    /** PC Helios에 마지막으로 보낸 때 (0 = 없음) */
+    fun pcLastOkAt(c: Context): Long = prefs(c).getLong("pc_ok_at", 0)
+
+    private fun recordPc(c: Context, s: Status) {
+        pcStatus.value = s
+        prefs(c).edit().putLong("pc_at", s.at).putBoolean("pc_ok", s.ok).putString("pc_msg", s.message).putBoolean("pc_auto", s.auto)
+            .putString("pc_note", s.note).apply {
+                if (s.ok) putLong("pc_ok_at", s.at)
+            }.apply()
+        lastBackupAt(c)
+    }
+
+    /** 자동으로 PC에 보낼 때가 됐나 — 하루 안에 보냈거나 방금 못 보냈으면 아직 */
+    fun pcDue(c: Context, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val p = prefs(c)
+        return nowMs - pcLastOkAt(c) >= PcBackup.GAP_MS && nowMs - p.getLong("pc_at", 0) >= PC_RETRY_MS
     }
 
     /** 고른 폴더를 보여 줄 이름 */
@@ -233,15 +274,31 @@ object AutoBackup {
      */
     suspend fun run(c: Context, auto: Boolean, now: LocalDateTime = LocalDateTime.now()): Status = lock.withLock {
         val cfg = config(c)
+        val export = Export(c, now)
+        // PC에만 두는 설정이면 폴더 칸은 건너뜀
+        val folder = if (cfg.on && cfg.pc && !cfg.folderReady) null else folderPart(c, cfg, auto, now, export)
+        // 자동이면 하루에 한 번쯤만 (PC로 보내기가 닿을 때 이미 보냈을 수 있다)
+        val pc = if (cfg.on && cfg.pc && (!auto || pcDue(c))) pcPart(c, auto, now, export) else null
+        folder ?: pc ?: pcLastStatus(c) ?: Status(System.currentTimeMillis(), false, "PC에 보낼 때를 기다려요", auto)
+    }
+
+    /** 백업 글은 한 번만 만든다 (폴더·PC 둘 다일 때) */
+    private class Export(val c: Context, val now: LocalDateTime) {
+        private var json: String? = null
+        suspend fun get(): String = json ?: DonRepository.get(c).exportBackup(now).also { json = it }
+    }
+
+    private suspend fun folderPart(c: Context, cfg: Config, auto: Boolean, now: LocalDateTime, export: Export): Status {
         val at = System.currentTimeMillis()
         val p = prefs(c)
         var skipped = false
         val st = try {
-            if (!cfg.ready) throw IOException(if (!cfg.on) "자동 백업이 꺼져 있어요" else "저장할 폴더를 골라 주세요")
+            if (!cfg.on) throw IOException("자동 백업이 꺼져 있어요")
+            if (!cfg.folderReady) throw IOException("저장할 폴더를 골라 주세요")
             val repo = DonRepository.get(c)
             // 폴더를 건드리기 전에 — 새 폰에서 설정 전이면 그냥 건너뜀
             if (!repo.isSetUp()) throw NotSetUp()
-            val json = repo.exportBackup(now)
+            val json = export.get()
             val target = dir(c, cfg)
             val w = writeTo(target, json, now.toLocalDate(), if (auto) p.getInt("count", 0) else null)
             p.edit().putInt("count", w.compared).apply()
@@ -255,9 +312,61 @@ object AutoBackup {
             Status(at, false, "백업하지 못했어요 — ${e.message ?: "폴더를 다시 골라 주세요"}", auto)
         }
         record(c, st)
-        if (auto && !st.ok && !skipped) notifyFailure(c, st.message)
+        if (auto && !st.ok && !skipped) notifyFailure(c, st.message, lastOkAt(c), "notified_at", NOTIFICATION_ID)
         if (st.ok) NotificationManagerCompat.from(c).cancel(NOTIFICATION_ID)
-        st
+        return st
+    }
+
+    /** PC Helios에 잠근 백업 보내기 (백업 암호·PC 연결 링크가 있어야) */
+    private suspend fun pcPart(c: Context, auto: Boolean, now: LocalDateTime, export: Export): Status {
+        val at = System.currentTimeMillis()
+        var skipped = false
+        val st = try {
+            val link = PcSync.config(c)
+            if (!link.direct) throw IOException("PC로 보내기에 PC 연결 링크를 먼저 넣어 주세요")
+            val password = BackupPassword.get(c) ?: throw IOException("백업 암호를 정해 주세요")
+            if (!DonRepository.get(c).isSetUp()) throw NotSetUp()
+            val json = export.get()
+            val entries = JSONObject(json).optJSONArray("entries")?.length() ?: 0
+            val version = runCatching { c.packageManager.getPackageInfo(c.packageName, 0).versionName }.getOrNull() ?: ""
+            val locked = BackupCrypto.lock(json, password, entries, OffsetDateTime.now(), version)
+            val sent = PcBackup.send(link, locked, confirm = !auto)
+            Status(at, sent.ok, sent.message, auto, if (sent.ok && sent.keptOld) keptOldNote(sent.compared, sent.entries, "PC의 ") else null)
+        } catch (e: NotSetUp) {
+            skipped = true
+            Status(at, false, e.message ?: "처음 설정 전이라 건너뛰었어요", auto)
+        } catch (e: Exception) {
+            Status(at, false, e.message ?: "PC에 백업하지 못했어요", auto)
+        }
+        recordPc(c, st)
+        if (st.ok) {
+            NotificationManagerCompat.from(c).cancel(PC_NOTIFICATION_ID)
+        } else if (auto && !skipped) {
+            val since = maxOf(pcLastOkAt(c), prefs(c).getLong("pc_since", 0))
+            if (since > 0 && at - since >= PC_OVERDUE_MS) {
+                notifyFailure(c, "PC에 ${(at - since) / (24 * 3_600_000L)}일째 백업을 못 보냈어요 — ${st.message}", pcLastOkAt(c), "pc_notified_at", PC_NOTIFICATION_ID)
+            }
+        }
+        return st
+    }
+
+    /** PC로 보내기가 PC에 닿았을 때·앱을 열 때 — 하루 지났으면 PC에도 백업 (화면 밖에서) */
+    fun pcCatchUp(c: Context, nowMs: Long = System.currentTimeMillis()) {
+        val app = c.applicationContext
+        val cfg = config(app)
+        if (!cfg.on || !cfg.pc || !pcDue(app, nowMs)) return
+        scope.launch {
+            delay(3_000)
+            runCatching {
+                lock.withLock {
+                    val now = LocalDateTime.now()
+                    if (pcDue(app)) {
+                        pcPart(app, auto = true, now = now, export = Export(app, now))
+                    }
+                    Unit
+                }
+            }
+        }
     }
 
     /** '지금 백업' 버튼 — 화면 밖에서 돌리고 결과는 [status]로 */
@@ -276,10 +385,14 @@ object AutoBackup {
         val app = c.applicationContext
         schedule(app)
         val p = prefs(app)
-        if (nowMs - lastOkAt(app) < CATCH_UP_MS || nowMs - p.getLong("last_at", 0) < RETRY_MS) return
-        scope.launch {
-            delay(5_000)  // 화면이 먼저 뜨게
-            runCatching { run(app, auto = true) }
+        val folderDue = cfg.folderReady && nowMs - lastOkAt(app) >= CATCH_UP_MS && nowMs - p.getLong("last_at", 0) >= RETRY_MS
+        if (folderDue) {
+            scope.launch {
+                delay(5_000)  // 화면이 먼저 뜨게
+                runCatching { run(app, auto = true) }  // PC도 때가 됐으면 같이
+            }
+        } else if (cfg.pc) {
+            pcCatchUp(app, nowMs)
         }
     }
 
@@ -301,11 +414,11 @@ object AutoBackup {
     )
 
     /** 밤 백업이 안 되면 알린다 — 폴더가 지워졌거나 권한이 풀렸을 때. 성공 뒤 처음 한 번, 그 뒤로는 사흘에 한 번까지 */
-    private fun notifyFailure(c: Context, why: String) {
+    private fun notifyFailure(c: Context, why: String, okAt: Long, key: String, id: Int) {
         val p = prefs(c)
-        val last = p.getLong("notified_at", 0)
+        val last = p.getLong(key, 0)
         val now = System.currentTimeMillis()
-        if (last > lastOkAt(c) && now - last < NOTIFY_AGAIN_MS) return
+        if (last > okAt && now - last < NOTIFY_AGAIN_MS) return
         if (!DailyReminder.canNotify(c)) return
         val nm = c.getSystemService(NotificationManager::class.java) ?: return
         nm.createNotificationChannel(NotificationChannel(CHANNEL, c.getString(R.string.backup_channel), NotificationManager.IMPORTANCE_DEFAULT))
@@ -323,8 +436,8 @@ object AutoBackup {
             .setContentIntent(open)
             .setAutoCancel(true)
             .build()
-        runCatching { NotificationManagerCompat.from(c).notify(NOTIFICATION_ID, n) }
-        p.edit().putLong("notified_at", now).apply()
+        runCatching { NotificationManagerCompat.from(c).notify(id, n) }
+        p.edit().putLong(key, now).apply()
     }
 
     /** "12월 22일 03:02" */

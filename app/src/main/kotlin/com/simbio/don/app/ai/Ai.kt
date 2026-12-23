@@ -111,7 +111,7 @@ object Ai {
         return key(c, p) != null && model(c, p).isNotBlank() && (p != AiProvider.COMPATIBLE || baseUrl(c).isNotBlank())
     }
 
-    fun key(c: Context, p: AiProvider = provider(c)): String? = prefs(c).getString(keyName(p), null)?.let(KeyVault::open)?.takeIf { it.isNotBlank() }
+    fun key(c: Context, p: AiProvider = provider(c)): String? = prefs(c).getString(keyName(p), null)?.let { KeyVault.open(it) }?.takeIf { it.isNotBlank() }
 
     fun setKey(c: Context, key: String, p: AiProvider = provider(c)) = prefs(c).edit().putString(keyName(p), KeyVault.seal(key.trim())).apply()
 
@@ -180,17 +180,20 @@ object Ai {
     }
 }
 
-/** 폰의 키 저장소(AndroidKeyStore)로 API 키를 암호화한다. 키 저장소가 없는 곳(테스트)에서는 그대로 둔다 */
-private object KeyVault {
+/**
+ * 폰의 키 저장소(AndroidKeyStore)로 API 키를 암호화한다. 키 저장소가 없는 곳(테스트)에서는 그대로 둔다.
+ * 백업 암호(0.53)도 같은 방식으로 다른 열쇠([alias])에 — 앱 데이터 백업에 안 실림
+ */
+internal object KeyVault {
     private const val ALIAS = "dont_ai_key"
     private const val GCM_TAG_BITS = 128
 
-    private fun secret(): SecretKey {
+    private fun secret(alias: String): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        (ks.getKey(alias, null) as? SecretKey)?.let { return it }
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
             init(
-                KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                     .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                     .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                     .build(),
@@ -200,16 +203,16 @@ private object KeyVault {
 
     private fun b64(b: ByteArray) = Base64.encodeToString(b, Base64.NO_WRAP)
 
-    fun seal(plain: String): String = runCatching {
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, secret()) }
+    fun seal(plain: String, alias: String = ALIAS): String = runCatching {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, secret(alias)) }
         "k1:" + b64(cipher.iv) + ":" + b64(cipher.doFinal(plain.toByteArray()))
     }.getOrElse { "p:$plain" }
 
-    fun open(stored: String): String? = when {
+    fun open(stored: String, alias: String = ALIAS): String? = when {
         stored.startsWith("p:") -> stored.removePrefix("p:")
         stored.startsWith("k1:") -> runCatching {
             val (iv, data) = stored.removePrefix("k1:").split(":").map { Base64.decode(it, Base64.NO_WRAP) }
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, secret(), GCMParameterSpec(GCM_TAG_BITS, iv)) }
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, secret(alias), GCMParameterSpec(GCM_TAG_BITS, iv)) }
             String(cipher.doFinal(data))
         }.getOrNull()
         else -> null

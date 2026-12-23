@@ -428,6 +428,39 @@ class MainActivity : ComponentActivity() {
         null
     }
 
+    /**
+     * 백업 파일 고르기 → 되살리기. PC Helios에 보낸 잠긴 백업이면 백업 암호를 묻는다 (0.53).
+     * 고르기를 여는 함수를 돌려준다
+     */
+    @Composable
+    private fun rememberRestore(okText: String): () -> Unit {
+        var locked by remember { mutableStateOf<Pair<android.net.Uri, Boolean>?>(null) }
+        var unlocking by remember { mutableStateOf(false) }
+        val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) {
+                vm.restoreBackup(uri, needPassword = { wrong -> locked = uri to wrong }) { error ->
+                    Toast.makeText(this, error ?: okText, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        locked?.let { (uri, wrong) ->
+            com.simbio.don.app.ui.BackupPasswordDialog(
+                set = false,
+                error = if (wrong) "백업 암호가 맞지 않아요" else null,
+                busy = unlocking,
+                onCancel = { locked = null },
+            ) { password ->
+                unlocking = true
+                vm.restoreBackup(uri, password, needPassword = { w -> unlocking = false; locked = uri to w }) { error ->
+                    unlocking = false
+                    locked = null
+                    Toast.makeText(this, error ?: okText, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        return { pick.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) }
+    }
+
     @Composable
     private fun App() {
         val state by vm.state.collectAsStateWithLifecycle()
@@ -435,13 +468,11 @@ class MainActivity : ComponentActivity() {
             AppState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             AppState.NeedsOnboarding -> {
                 val apps = remember { installedApps() }
-                // 새 폰·앱 데이터를 지운 뒤: 처음 설정 대신 백업 파일(자동 백업 포함)로 되살리기
-                val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-                    if (uri != null) vm.restoreBackup(uri) { error -> Toast.makeText(this, error ?: "되살렸어요", Toast.LENGTH_LONG).show() }
-                }
+                // 새 폰·앱 데이터를 지운 뒤: 처음 설정 대신 백업 파일(자동 백업·PC에 보낸 잠긴 백업 포함)로 되살리기
+                val restore = rememberRestore("되살렸어요")
                 OnboardingScreen(
                     LocalDate.now(), listenerEnabled, ::openListenerSettings, apps,
-                    onRestore = { restore.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) },
+                    onRestore = restore,
                 ) { vm.completeOnboarding(it) }
             }
             is AppState.Ready -> CompositionLocalProvider(LocalCharacterLook provides s.home.look) { Main(s.home) }
@@ -1018,11 +1049,7 @@ class MainActivity : ComponentActivity() {
                 vm.exportBackup(uri) { ok -> Toast.makeText(this, if (ok) "백업 파일을 만들었어요" else "백업하지 못했어요", Toast.LENGTH_SHORT).show() }
             }
         }
-        val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) {
-                vm.restoreBackup(uri) { error -> Toast.makeText(this, error ?: "복원했어요", Toast.LENGTH_LONG).show() }
-            }
-        }
+        val restore = rememberRestore("복원했어요")
         settings?.let {
             SettingsScreen(
                 onPcSend = { vm.pcSendNow() },
@@ -1163,7 +1190,7 @@ class MainActivity : ComponentActivity() {
                 salarySource = home.salarySource,
                 onSalary = { open(Overlay.Salary) },
                 onBackup = { backup.launch("Midas_백업_${LocalDate.now()}.json") },
-                onRestore = { restore.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) },
+                onRestore = restore,
                 onCategories = { open(Overlay.Categories) },
                 onRecurringIncome = { open(Overlay.RecurringIncome) },
                 recurringCount = incomes.size,

@@ -289,19 +289,38 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** 복원 결과: null = 성공, 아니면 이유 */
-    fun restoreBackup(uri: Uri, done: (String?) -> Unit) = viewModelScope.launch(Dispatchers.IO) {
+    /**
+     * 백업 파일로 되살리기. PC Helios에 보낸 잠긴 백업(0.53)이면 [password]로 푼다 —
+     * 없거나 틀리면 [needPassword](틀렸나)만 부르고 [done]은 안 부른다
+     */
+    fun restoreBackup(uri: Uri, password: String? = null, needPassword: (Boolean) -> Unit = {}, done: (String?) -> Unit) = viewModelScope.launch(Dispatchers.IO) {
+        var ask: Boolean? = null
         val error = try {
-            val json = getApplication<Application>().contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+            val text = getApplication<Application>().contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
                 ?: error("파일을 열 수 없어요")
+            val json = com.simbio.don.app.backup.BackupCrypto.open(text, password)
             repo.restoreBackup(json)
             repo.dailyUpkeep(LocalDateTime.now())
+            // 같은 암호로 다시 PC에 보낼 수 있게 (폰 키 저장소에만)
+            if (password != null && password.length >= com.simbio.don.app.backup.BackupCrypto.MIN_PASSWORD && com.simbio.don.app.backup.BackupCrypto.isLocked(text)) {
+                com.simbio.don.app.backup.BackupPassword.set(getApplication(), password)
+            }
+            null
+        } catch (e: com.simbio.don.app.backup.BackupCrypto.NeedPassword) {
+            ask = false
+            null
+        } catch (e: com.simbio.don.app.backup.BackupCrypto.WrongPassword) {
+            ask = true
             null
         } catch (e: com.simbio.don.app.data.Backup.BadBackup) {
             e.message
         } catch (e: Exception) {
             "복원하지 못했어요"
         }
-        kotlinx.coroutines.withContext(Dispatchers.Main) { done(error) }
+        kotlinx.coroutines.withContext(Dispatchers.Main) {
+            val a = ask
+            if (a != null) needPassword(a) else done(error)
+        }
     }
 
     fun exportCsv(uri: Uri) = viewModelScope.launch(Dispatchers.IO) {

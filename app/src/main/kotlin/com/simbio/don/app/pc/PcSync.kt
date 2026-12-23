@@ -231,6 +231,8 @@ object PcAuto {
             val body = PcSnapshot.build(PcInput.from(home, entries, accounts, fixed), OffsetDateTime.now(), version)
             // PC 서버에 바로 닿으면 그쪽(Tailscale·와이파이), 안 되면 폴더(Syncthing — PC가 꺼져 있어도 남겨 둠)
             val direct = if (cfg.direct) PcSync.send(c, cfg, body) else null
+            // PC에 닿았으니 하루 지났으면 잠근 백업도 (0.53 — 밤엔 PC가 꺼져 있을 때가 많다)
+            if (direct?.status?.ok == true) com.simbio.don.app.backup.AutoBackup.pcCatchUp(c)
             val reply = if (cfg.folder.isNotBlank() && direct?.status?.ok != true) PcFolder.send(c, cfg, body, version) else direct ?: return@withLock received
             val n = if (reply.changes.isEmpty()) 0 else repo.applyPcChanges(reply.changes)
             if (n == 0) {

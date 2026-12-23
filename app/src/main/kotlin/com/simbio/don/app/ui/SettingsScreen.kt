@@ -876,7 +876,8 @@ fun AutoBackupSection() {
         Column(Modifier.weight(1f)) {
             Text("자동 백업", fontSize = 15.sp, color = DonColors.Ink)
             Text(
-                "매일 새벽 3시쯤 고른 폴더에 백업 파일을 저절로 만들어요. 최근 7개와 달마다 하나씩(6달) 남기고 오래된 건 지워요.",
+                "매일 새벽 3시쯤 고른 폴더에 백업 파일을 저절로 만들어요. 최근 7개와 달마다 하나씩(6달) 남기고 오래된 건 지워요. " +
+                    "PC Helios에도 잠가서 보낼 수 있어요.",
                 fontSize = 12.sp, color = DonColors.InkMuted,
             )
         }
@@ -897,7 +898,8 @@ fun AutoBackupSection() {
     }
     if (cfg.on) {
         if (cfg.target == com.simbio.don.app.backup.AutoBackup.Target.NONE) {
-            Text("어디에 둘지 골라 주세요", fontSize = 13.sp, color = DonColors.Warn)
+            if (cfg.pc) Text("폰 안 폴더에도 두려면 골라 주세요 (안 골라도 PC에는 보내요)", fontSize = 13.sp, color = DonColors.InkSoft)
+            else Text("어디에 둘지 골라 주세요", fontSize = 13.sp, color = DonColors.Warn)
         } else {
             Text("저장할 곳: ${com.simbio.don.app.backup.AutoBackup.label(ctx, cfg)}", fontSize = 13.sp, color = DonColors.Ink)
         }
@@ -917,7 +919,8 @@ fun AutoBackupSection() {
             }
         }
         if (cfg.target == com.simbio.don.app.backup.AutoBackup.Target.PC) Text(
-            "'PC로 보내기'에서 고른 Syncthing 폴더 안 Midas 자리(devices/dont/backup)에 둬요. PC 하루판은 이 파일을 읽지 않고, Syncthing이 PC로 옮기기만 해요.",
+            "'PC로 보내기'에서 고른 Syncthing 폴더 안 Midas 자리(devices/dont/backup)에 둬요. PC Helios는 이 파일을 읽지 않고, Syncthing이 PC로 옮기기만 해요. " +
+                "Helios가 구글 드라이브로 옮겼다면 이 폴더는 PC에 안 갈 수 있어요 — 아래 'PC Helios에도 두기'를 켜 두면 확실해요.",
             fontSize = 12.sp, color = DonColors.InkMuted,
         )
         if (cfg.ready) SubButton(onClick = { backupNow() }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
@@ -929,6 +932,74 @@ fun AutoBackupSection() {
                 fontSize = 12.sp, color = if (s.ok) DonColors.InkMuted else DonColors.Warn,
             )
             s.note?.let { com.simbio.don.app.ui.kit.WarnLine(it, fontSize = 12) }
+        }
+        Divider(Modifier.padding(vertical = 4.dp))
+        PcBackupPart(cfg) { next, now -> change(next, now) }
+    }
+}
+
+/**
+ * PC Helios에도 두기 (0.53) — 백업 암호로 잠근 백업을 'PC로 보내기'와 같은 길로 PC에.
+ * Helios에서 '구글 드라이브에 저장'을 켜 두면 드라이브에도 남는다. PC·드라이브에선 속을 못 읽는다
+ */
+@Composable
+private fun PcBackupPart(cfg: com.simbio.don.app.backup.AutoBackup.Config, change: (com.simbio.don.app.backup.AutoBackup.Config, Boolean) -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val pcLink by com.simbio.don.app.pc.PcSync.status.collectAsState()
+    val direct = remember(pcLink) { com.simbio.don.app.pc.PcSync.config(ctx).direct }
+    var pwSet by remember { mutableStateOf(com.simbio.don.app.backup.BackupPassword.isSet(ctx)) }
+    // true = 켜려고 암호를 정함, false = 암호만 바꿈
+    var asking by remember { mutableStateOf<Boolean?>(null) }
+    remember { com.simbio.don.app.backup.AutoBackup.pcLastStatus(ctx) }
+    val st by com.simbio.don.app.backup.AutoBackup.pcStatus.collectAsState()
+    val okAt = remember(st) { com.simbio.don.app.backup.AutoBackup.pcLastOkAt(ctx) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("PC Helios에도 두기", fontSize = 15.sp, color = DonColors.Ink)
+            Text(
+                "백업 암호로 잠가서 'PC로 보내기'와 같은 길(Tailscale·집 와이파이)로 PC에 보내요. Helios에서 '구글 드라이브에 저장'을 켜 두면 드라이브에도 남아요. " +
+                    "PC·드라이브에선 속을 못 읽어요.",
+                fontSize = 12.sp, color = DonColors.InkMuted,
+            )
+        }
+        Switch(
+            checked = cfg.pc,
+            onCheckedChange = { on -> if (on && !pwSet) asking = true else change(cfg.copy(pc = on), on) },
+            modifier = Modifier.semantics { contentDescription = "PC에도 백업" },
+        )
+    }
+    if (cfg.pc) {
+        if (!direct) com.simbio.don.app.ui.kit.WarnLine("먼저 아래 'PC로 보내기'에 PC 연결 링크를 넣어 주세요 — 그 길로 보내요", fontSize = 12)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (pwSet) "백업 암호: 정해 둠 — 잊으면 PC 백업을 못 풀어요" else "백업 암호를 정해 주세요",
+                fontSize = 13.sp, color = if (pwSet) DonColors.Ink else DonColors.Warn, modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = { asking = false }) { Text(if (pwSet) "암호 바꾸기" else "정하기") }
+        }
+        val late = okAt == 0L || System.currentTimeMillis() - okAt > com.simbio.don.app.backup.AutoBackup.PC_OVERDUE_MS
+        Text(
+            if (okAt > 0) "PC에 마지막: ${com.simbio.don.app.backup.AutoBackup.shortDate(okAt)} (${com.simbio.don.app.backup.AutoBackup.ago(okAt)})" else "아직 PC에 보낸 적이 없어요",
+            fontSize = 13.sp, color = if (late) DonColors.Warn else DonColors.Ink,
+        )
+        st?.let { s ->
+            Text(
+                (if (s.ok) "✓ " else "⚠ ") + "${com.simbio.don.app.backup.AutoBackup.shortDate(s.at)} · ${if (s.auto) "자동" else "지금 백업"} · ${s.message}",
+                fontSize = 12.sp, color = if (s.ok) DonColors.InkMuted else DonColors.Warn,
+            )
+            s.note?.let { com.simbio.don.app.ui.kit.WarnLine(it, fontSize = 12) }
+        }
+        Text(
+            "되살릴 땐 PC(또는 구글 드라이브 Helios/state/money/backup)의 Midas_백업_날짜.enc.json을 폰으로 옮겨 '백업 파일로 되살리기' → 백업 암호.",
+            fontSize = 12.sp, color = DonColors.InkMuted,
+        )
+    }
+    asking?.let { turningOn ->
+        BackupPasswordDialog(set = true, onCancel = { asking = null }) { pw ->
+            com.simbio.don.app.backup.BackupPassword.set(ctx, pw)
+            pwSet = true
+            asking = null
+            if (turningOn) change(cfg.copy(pc = true), true)
         }
     }
 }

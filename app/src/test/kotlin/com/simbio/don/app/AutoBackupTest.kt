@@ -64,6 +64,7 @@ class AutoBackupTest {
         DonDatabase.inMemoryForTests = true
         DonRepository.resetForTests()
         AutoBackup.status.value = null
+        AutoBackup.pcStatus.value = null
         AutoBackup.lastAt.value = 0
     }
 
