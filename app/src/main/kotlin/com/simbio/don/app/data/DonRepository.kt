@@ -1893,6 +1893,15 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
 
     suspend fun entryNow(id: Long): EntryEntity? = dao.entryNow(id)
 
+    /** 지금 가장 새 기록 번호 (없으면 0) — 알림 하나로 새로 적힌 기록을 찾을 때 */
+    suspend fun lastEntryId(): Long = dao.maxEntryId() ?: 0L
+
+    /** [after] 번호 뒤에 새로 적힌 기록 (오래된 것부터) */
+    suspend fun entriesAfter(after: Long): List<EntryEntity> = dao.entriesAfterNow(after)
+
+    /** 알림 앱의 보일 이름 (모르면 null) */
+    suspend fun appNameOf(pkg: String?): String? = pkg?.let { p -> dao.appRulesNow().firstOrNull { it.packageName == p }?.displayName }
+
     suspend fun askItemsNow(): List<ReviewItemEntity> = dao.reviewItemsNow().filter { it.reason == ReviewReason.ASK.name }
 
     /** 배운 내 통장끼리 이체 (보기·잊기) */

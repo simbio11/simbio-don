@@ -503,6 +503,9 @@ fun SettingsScreen(
                 Switch(checked = reminderOn, onCheckedChange = onReminder)
             }
             Divider(Modifier.padding(vertical = 4.dp))
+            // 0.54: 결제하면 바로 확인 창 (짐작한 결제 수단·분류를 보이고 고르게)
+            PayConfirmSection()
+            Divider(Modifier.padding(vertical = 4.dp))
             Text("홈 화면 위젯", fontSize = 15.sp, color = DonColors.Ink)
             Text("기록이 바뀌면 바로 다시 그려요. 이 폰 안의 기록만 읽어요.", fontSize = 12.sp, color = DonColors.InkMuted)
             com.simbio.don.app.widget.WidgetKind.entries.forEach { k ->

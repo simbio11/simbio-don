@@ -84,7 +84,10 @@ class PaymentListenerService : NotificationListenerService() {
         scope.launch {
             if (watched == null && pkg !in repo.watchedPackages()) return@launch
             val before = repo.salarySnapshot()
+            val lastId = repo.lastEntryId()
             repo.handleNotification(RawNotification(pkg, title, text, postedAt))
+            // 0.54: 결제로 새로 적힌 지출은 바로 확인 창 (짐작한 결제 수단·분류를 보이고 고르게)
+            runCatching { PayConfirm.onRecorded(applicationContext, repo, lastId, pkg) }
             // 결제 알림으로 적힌 기록도 앱을 안 열어도 PC로 (30초 모았다가 — 같은 결제 알림이 여럿 올 때 한 번만)
             com.simbio.don.app.pc.PcAuto.trigger(applicationContext, wait = 30_000)
             // 돈 알림은 앱 AI가 한 번 더 (켜 둔 때만 — 같은 돈의 다른 쪽 알림이 먼저 짝지어지게 조금 기다렸다가)

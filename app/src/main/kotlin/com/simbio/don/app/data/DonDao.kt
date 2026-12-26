@@ -100,6 +100,10 @@ interface DonDao {
     @Query("SELECT * FROM entry WHERE id = :id")
     suspend fun entryNow(id: Long): EntryEntity?
 
+    /** 결제 확인 창: 이 번호 뒤에 새로 적힌 기록 */
+    @Query("SELECT * FROM entry WHERE id > :id ORDER BY id")
+    suspend fun entriesAfterNow(id: Long): List<EntryEntity>
+
     @Query("SELECT * FROM entry ORDER BY epochDay, id")
     suspend fun allEntriesNow(): List<EntryEntity>
 

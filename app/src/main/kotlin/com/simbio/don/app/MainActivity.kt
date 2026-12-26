@@ -215,6 +215,10 @@ class MainActivity : ComponentActivity() {
 
         /** 자동 백업 실패 알림 → 설정 (백업 카드) */
         const val ACTION_BACKUP = "com.simbio.don.action.BACKUP"
+
+        /** 결제 확인 창의 "자세히 고치기" → 그 기록 고치기 화면 ([EXTRA_ENTRY] 기록 번호) */
+        const val ACTION_EDIT = "com.simbio.don.action.EDIT"
+        const val EXTRA_ENTRY = "entry_id"
     }
 
     private val vm: MainViewModel by viewModels()
@@ -233,8 +237,12 @@ class MainActivity : ComponentActivity() {
     /** 위젯을 눌러 열 탭 (가계부 달력·자산·가계부 목록·통계) */
     private var openRequested by mutableStateOf<String?>(null)
 
+    /** 결제 확인 창에서 고치러 온 기록 번호 */
+    private var editRequested by mutableStateOf<Long?>(null)
+
     private fun readShare(intent: Intent?) {
         if (intent?.action == ACTION_ADD) addRequested = true
+        if (intent?.action == ACTION_EDIT) editRequested = intent.getLongExtra(EXTRA_ENTRY, -1L).takeIf { it > 0 }
         val open = intent?.action
         if (open != null && open in listOf(ACTION_CALENDAR, ACTION_ASSETS, ACTION_LEDGER, ACTION_STATS, ACTION_BACKUP)) openRequested = open
         if (intent?.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
@@ -497,6 +505,14 @@ class MainActivity : ComponentActivity() {
                 screens.clear()
                 screens.push(Overlay.Edit(null))
                 addRequested = false
+            }
+        }
+        LaunchedEffect(editRequested) {
+            val id = editRequested ?: return@LaunchedEffect
+            editRequested = null
+            vm.entry(id)?.let { e ->
+                screens.clear()
+                screens.push(Overlay.Edit(e))
             }
         }
         LaunchedEffect(openRequested) {

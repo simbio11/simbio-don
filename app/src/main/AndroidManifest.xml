@@ -8,6 +8,8 @@
     <!-- 매일 밤 지출 알림 (설정에서 켤 때만 묻는다) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- 결제하면 바로 확인 창을 지금 화면 위에 (설정에서 허용할 때만 — 안 하면 알림으로) -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- 폰 캘린더 연동 (켤 때만 묻는다. 일정은 이 폰 안에서만 읽고 쓴다) -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.WRITE_CALENDAR" />
@@ -156,6 +158,17 @@
                 android:resource="@xml/widget_buddy_info" />
         </receiver>
 
+        <!-- 결제 확인 알림을 누르면 뜨는 창 -->
+        <activity
+            android:name=".notify.PayConfirmActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Don.Popup" />
+        <receiver
+            android:name=".notify.PayConfirmReceiver"
+            android:exported="false" />
         <receiver
             android:name=".notify.DailyReminder$Receiver"
             android:exported="false" />

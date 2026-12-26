@@ -403,6 +403,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun quickPicks() = clock.value.toLocalDate().let { d -> withContext(Dispatchers.Default) { repo.quickPicks(d) } }
+    /** 기록 하나 (결제 확인 창에서 고치러 올 때) */
+    suspend fun entry(id: Long) = repo.entryNow(id)
+
     suspend fun frequentCategories() = clock.value.toLocalDate().let { d -> withContext(Dispatchers.Default) { repo.frequentCategories(d) } }
 
     fun resolve(item: ReviewItemEntity, r: ReviewResolution) = viewModelScope.launch { repo.resolveReview(item, r) }
