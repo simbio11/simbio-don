@@ -1899,6 +1899,13 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
     /** [after] 번호 뒤에 새로 적힌 기록 (오래된 것부터) */
     suspend fun entriesAfter(after: Long): List<EntryEntity> = dao.entriesAfterNow(after)
 
+    /** [day] 둘레의 기록 (알림 하나가 고친 기록을 앞뒤로 견줄 때) */
+    suspend fun entriesNear(day: LocalDate): List<EntryEntity> =
+        dao.entriesBetweenNow(day.toEpochDay() - 60, day.toEpochDay() + 2)
+
+    /** 확인함의 모든 항목 (비서 질문 포함) */
+    suspend fun reviewsNow(): List<ReviewItemEntity> = dao.reviewItemsNow()
+
     /** 알림 앱의 보일 이름 (모르면 null) */
     suspend fun appNameOf(pkg: String?): String? = pkg?.let { p -> dao.appRulesNow().firstOrNull { it.packageName == p }?.displayName }
 

@@ -36,10 +36,14 @@ import androidx.compose.ui.unit.sp
 import androidx.test.core.app.ApplicationProvider
 import com.simbio.don.app.data.AccountEntity
 import com.simbio.don.app.data.AccountType
+import com.simbio.don.app.data.AskGuess
+import com.simbio.don.app.data.AskKind
 import com.simbio.don.app.data.EntryEntity
+import com.simbio.don.app.data.ReviewItemEntity
 import com.simbio.don.app.ui.DonColors
 import com.simbio.don.app.ui.DonPalette
 import com.simbio.don.app.ui.DonTheme
+import com.simbio.don.app.ui.PayAskCard
 import com.simbio.don.app.ui.PayConfirmCard
 import com.simbio.don.app.ui.PayConfirmSection
 import com.simbio.don.app.ui.kit.card
@@ -136,7 +140,14 @@ class PayConfirmShotTest {
 
     @Composable
     private fun Card(e: EntryEntity, waiting: Int = 0) =
-        PayConfirmCard(e, "신한카드", accounts, frequent, waiting, onSave = { _, _ -> }, onDetail = {}, onClose = {}, modifier = Modifier.heightIn(max = 560.dp))
+        PayConfirmCard(e, "신한카드", accounts, frequent, waiting, onSave = { _, _, _ -> }, onDetail = {}, onClose = {}, modifier = Modifier.heightIn(max = 560.dp))
+
+    private val income = entry(4, "(주)회사", 2_500_000, 1, guess = false, Category.SALARY).copy(type = EntryType.INCOME.name)
+    private val moved = entry(5, "내 통장끼리 이체", 300_000, 1, guess = false, Category.ETC).copy(type = EntryType.TRANSFER.name, memo = "홍길동")
+    private val asked = ReviewItemEntity(
+        id = 6, packageName = "bank.app", action = "SPEND", amount = 80_000, label = "김철수", postedAtEpochSecond = 1_793_000_000,
+        rawText = "", reason = "ASK", guess = AskGuess(AskKind.TRANSFER, 1, null, why = "받는 은행이 '생활비 통장'과 같아요").encode(), pattern = "p",
+    )
 
     @Test
     fun `결제 확인 창 그림`() {
@@ -147,6 +158,9 @@ class PayConfirmShotTest {
                     1 -> OtherApp { Card(guessed, waiting = 1) }
                     2 -> OtherApp { Card(unknown) }
                     3 -> OtherApp(dim = true) { Card(sure) }
+                    5 -> OtherApp { Card(income) }
+                    6 -> OtherApp { Card(moved) }
+                    7 -> OtherApp { PayAskCard(asked, "신한은행", accounts, 0, onAnswer = { _, _ -> }, onResolve = {}, onClose = {}, modifier = Modifier.heightIn(max = 560.dp)) }
                     else -> Box(Modifier.fillMaxSize().background(DonColors.Bg).padding(16.dp)) {
                         Column(Modifier.fillMaxWidth().card().padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text("알림·위젯", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = DonColors.Ink)
@@ -190,8 +204,19 @@ class PayConfirmShotTest {
 
         // ⑦ 설정 칸
         scene = 4
-        rule.onNodeWithText("결제하면 바로 확인 창").assertExists()
+        rule.onNodeWithText("돈 알림이 오면 바로 확인 창").assertExists()
         rule.onNodeWithText("다른 앱 위에 표시 허용").assertExists()
         shot("p7_pay_confirm_settings")
+
+        // ⑧ 들어온 돈 ⑨ 옮긴 돈 ⑩ 비서 질문
+        scene = 5
+        rule.onNodeWithText("방금 들어온 돈").assertExists()
+        shot("p8_pay_confirm_income")
+        scene = 6
+        rule.onNodeWithText("방금 옮긴 돈").assertExists()
+        shot("p9_pay_confirm_transfer")
+        scene = 7
+        rule.onNodeWithText("어떤 돈인가요?").assertExists()
+        shot("p10_pay_confirm_ask")
     }
 }

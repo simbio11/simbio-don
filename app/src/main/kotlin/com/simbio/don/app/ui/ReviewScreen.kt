@@ -78,31 +78,39 @@ private fun ReviewCard(
             color = DonColors.InkSoft,
             modifier = Modifier.fillMaxWidth().card(DonColors.SurfaceAlt, 10.dp).padding(10.dp),
         )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            when (reason) {
-                ReviewReason.POSSIBLE_DUPLICATE -> {
-                    Button(onClick = { onResolve(item, ReviewResolution.DISMISS) }) { Text("하나만 반영") }
-                    val both = if (item.action == RuleAction.REFUND.name) ReviewResolution.APPLY_REFUND else ReviewResolution.APPLY_SPEND
-                    SubButton(onClick = { onResolve(item, both) }) { Text("둘 다 반영") }
-                }
-                ReviewReason.LOOKS_LIKE_FIXED_EXPENSE -> {
-                    Button(onClick = { onResolve(item, ReviewResolution.APPLY_FIXED) }) { Text("고정 지출로 기록") }
-                    SubButton(onClick = { onResolve(item, ReviewResolution.APPLY_SPEND) }) { Text("생활비 지출로") }
-                    SubButton(onClick = { onResolve(item, ReviewResolution.DISMISS) }) { Text("무시") }
-                }
-                ReviewReason.REFUND -> {
-                    Button(onClick = { onResolve(item, ReviewResolution.APPLY_REFUND) }) { Text("환불로 반영") }
-                    SubButton(onClick = { onResolve(item, ReviewResolution.DISMISS) }) { Text("무시") }
-                }
-                ReviewReason.UNCLASSIFIED, ReviewReason.ASK -> {
-                    Button(onClick = { onResolve(item, ReviewResolution.APPLY_SPEND) }) { Text("지출로 반영") }
-                    SubButton(onClick = { onResolve(item, ReviewResolution.APPLY_REFUND) }) { Text("환불") }
-                    SubButton(onClick = { onResolve(item, ReviewResolution.DISMISS) }) { Text("무시") }
-                }
+        ReviewButtons(item, canException, onResolve)
+    }
+}
+
+/** 확인함 항목의 답 단추 (확인함 화면과 결제 확인 창이 같이 쓴다) */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ReviewButtons(item: ReviewItemEntity, canException: Boolean, onResolve: (ReviewItemEntity, ReviewResolution) -> Unit) {
+    val reason = enumOr(item.reason, ReviewReason.UNCLASSIFIED)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        when (reason) {
+            ReviewReason.POSSIBLE_DUPLICATE -> {
+                Button(onClick = { onResolve(item, ReviewResolution.DISMISS) }) { Text("하나만 반영") }
+                val both = if (item.action == RuleAction.REFUND.name) ReviewResolution.APPLY_REFUND else ReviewResolution.APPLY_SPEND
+                SubButton(onClick = { onResolve(item, both) }) { Text("둘 다 반영") }
             }
-            if (canException && reason != ReviewReason.REFUND) {
-                TextButton(onClick = { onResolve(item, ReviewResolution.APPLY_EXCEPTION) }) { Text("예외 지출로") }
+            ReviewReason.LOOKS_LIKE_FIXED_EXPENSE -> {
+                Button(onClick = { onResolve(item, ReviewResolution.APPLY_FIXED) }) { Text("고정 지출로 기록") }
+                SubButton(onClick = { onResolve(item, ReviewResolution.APPLY_SPEND) }) { Text("생활비 지출로") }
+                SubButton(onClick = { onResolve(item, ReviewResolution.DISMISS) }) { Text("무시") }
             }
+            ReviewReason.REFUND -> {
+                Button(onClick = { onResolve(item, ReviewResolution.APPLY_REFUND) }) { Text("환불로 반영") }
+                SubButton(onClick = { onResolve(item, ReviewResolution.DISMISS) }) { Text("무시") }
+            }
+            ReviewReason.UNCLASSIFIED, ReviewReason.ASK -> {
+                Button(onClick = { onResolve(item, ReviewResolution.APPLY_SPEND) }) { Text("지출로 반영") }
+                SubButton(onClick = { onResolve(item, ReviewResolution.APPLY_REFUND) }) { Text("환불") }
+                SubButton(onClick = { onResolve(item, ReviewResolution.DISMISS) }) { Text("무시") }
+            }
+        }
+        if (canException && reason != ReviewReason.REFUND) {
+            TextButton(onClick = { onResolve(item, ReviewResolution.APPLY_EXCEPTION) }) { Text("예외 지출로") }
         }
     }
 }

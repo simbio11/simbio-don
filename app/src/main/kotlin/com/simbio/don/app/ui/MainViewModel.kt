@@ -530,6 +530,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             // 사용자가 답해 적은 기록은 AI가 다시 바꾸지 않는다
             com.simbio.don.app.ai.NotifJudge.userDecided(getApplication(), repo.answerAsk(item.id, g, remember))
+            com.simbio.don.app.notify.PayConfirm.cancel(getApplication(), com.simbio.don.app.notify.PayConfirm.Key(true, item.id))
         }
     val notifRules = repo.notifRules.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     fun forgetNotifRule(id: Long) = viewModelScope.launch { repo.forgetNotifRule(id) }

@@ -124,7 +124,8 @@ object NotifJudge {
         for (q in repo.askItemsNow().sortedBy { it.postedAtEpochSecond }) {
             if (tried >= MAX_PER_RUN) break
             val key = "q:${q.id}:${q.amount}"
-            if (key in done) continue
+            // 확인 창에 띄워 사용자가 보고 있는 것은 먼저 정하지 않는다 (닫히면 다시 본다)
+            if (key in done || com.simbio.don.app.notify.PayConfirm.holds(true, q.id)) continue
             tried++
             val r = ask(c, question(q, q.toParsed(), repo, accounts, apps)) ?: return@withLock decided
             markJudged(c, key)
@@ -135,7 +136,7 @@ object NotifJudge {
             if (tried >= MAX_PER_RUN) break
             val e = v.entry
             val key = "r:${e.id}"
-            if (key in done || "e:${e.id}" in done) continue
+            if (key in done || "e:${e.id}" in done || com.simbio.don.app.notify.PayConfirm.holds(false, e.id)) continue
             // 그 사이 다른 기록에 합쳐졌거나 고쳐졌으면 건너뛴다
             if (repo.entryNow(e.id) != e) continue
             tried++
@@ -337,6 +338,7 @@ object NotifJudge {
             return false
         }
         repo.answerAsk(q.id, g, remember = true)
+        com.simbio.don.app.notify.PayConfirm.cancel(c, com.simbio.don.app.notify.PayConfirm.Key(true, q.id))
         val names = accounts.associate { it.id to it.name }
         val ends = listOfNotNull(g.from?.let(names::get), g.to?.let(names::get)).joinToString(" → ")
         val now = LocalDateTime.now()
