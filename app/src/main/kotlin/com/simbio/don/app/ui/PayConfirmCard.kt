@@ -7,7 +7,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -78,8 +77,11 @@ import java.time.ZoneId
 /** 결제 수단으로 고를 자산 순서: 카드 → 통장 → 현금 → 기타 (모으는 돈은 맨 뒤) */
 private val PAY_ORDER = listOf(AccountType.CARD, AccountType.BANK, AccountType.CASH, AccountType.ETC, AccountType.SAVINGS, AccountType.INVEST)
 
-private fun ordered(accounts: List<AccountEntity>, keep: List<Long?>) = accounts.filter { !it.hidden || it.id in keep }
-    .sortedWith(compareBy({ a -> PAY_ORDER.indexOfFirst { it.name == a.type }.let { i -> if (i < 0) PAY_ORDER.size else i } }, { it.sortOrder }))
+/** 옮긴 돈은 통장이 앞, 카드는 맨 뒤 */
+private val MOVE_ORDER = listOf(AccountType.BANK, AccountType.SAVINGS, AccountType.INVEST, AccountType.CASH, AccountType.ETC, AccountType.CARD)
+
+private fun ordered(accounts: List<AccountEntity>, keep: List<Long?>, order: List<AccountType>) = accounts.filter { !it.hidden || it.id in keep }
+    .sortedWith(compareBy({ a -> order.indexOfFirst { it.name == a.type }.let { i -> if (i < 0) order.size else i } }, { it.sortOrder }))
 
 /** 창의 바탕 카드 (길면 안에서 스크롤) */
 @Composable
@@ -108,10 +110,11 @@ private fun PopupHeader(title: String, sub: String, waiting: Int, onClose: () ->
 @Composable
 private fun SectionLabel(text: String) = Text(text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = DonColors.InkSoft)
 
-/** 자산 칩 한 줄. [noneLabel]이 있으면 '앱에 없음'도 고를 수 있다 */
+/** 자산 칩 (많으면 다음 줄로 — 고른 것이 화면 밖에 숨지 않게). [noneLabel]이 있으면 '앱에 없음'도 고를 수 있다 */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AccountChipsRow(choices: List<AccountEntity>, selected: Long?, noneLabel: String?, onPick: (Long?) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         choices.forEach { a -> FilterChip(selected = a.id == selected, onClick = { onPick(a.id) }, label = { Text(a.name) }) }
         if (noneLabel != null) FilterChip(selected = selected == null, onClick = { onPick(null) }, label = { Text(noneLabel) })
     }
@@ -158,7 +161,7 @@ fun PayConfirmCard(
         income || refund -> "+"
         else -> "−"
     }
-    val choices = ordered(accounts, listOf(entry.accountId, entry.toAccountId))
+    val choices = ordered(accounts, listOf(entry.accountId, entry.toAccountId), if (move) MOVE_ORDER else PAY_ORDER)
     val time = entry.minuteOfDay?.let { " %02d:%02d".format(it / 60, it % 60) }.orEmpty()
     PopupCard(modifier) {
         PopupHeader(title, "${app ?: "알림"}$time", waiting, onClose)
