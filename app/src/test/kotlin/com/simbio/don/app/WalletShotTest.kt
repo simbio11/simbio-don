@@ -30,8 +30,9 @@ import com.simbio.don.budget.EntrySource
 import com.simbio.don.budget.EntryType
 import org.junit.Assume.assumeTrue
 import org.junit.Before
-import org.junit.BeforeClass
 import org.junit.Rule
+import org.junit.rules.ExternalResource
+import org.junit.rules.RuleChain
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -49,16 +50,13 @@ import java.time.LocalDate
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "ko-rKR-w400dp-h880dp-xhdpi")
 class WalletShotTest {
-    companion object {
-        /** 화면을 띄우기 전에 건너뛴다 */
-        @BeforeClass
-        @JvmStatic
-        fun onlyForShots() {
-            assumeTrue(System.getProperty("screenshotDir") != null)
-        }
-    }
+    val rule = createAndroidComposeRule<ComponentActivity>()
 
-    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+    /** 화면을 띄우기 전에 건너뛴다 (Robolectric의 @BeforeClass는 첫 테스트만 건너뛰게 한다) */
+    @get:Rule
+    val chain: RuleChain = RuleChain.outerRule(object : ExternalResource() {
+        override fun before() = assumeTrue(System.getProperty("screenshotDir") != null)
+    }).around(rule)
 
     private val today = LocalDate.of(2026, 10, 27)
 
