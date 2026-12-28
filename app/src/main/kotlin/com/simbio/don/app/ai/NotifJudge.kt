@@ -144,10 +144,16 @@ object NotifJudge {
             markJudged(c, key)
             if (!r.optBoolean("sure")) continue
             val kind = AskKind.entries.firstOrNull { it.name == r.optString("kind") && it != AskKind.SETTLE } ?: continue
+            val (from, to) = withSource(
+                find(accounts, r.optString("from_account"))?.id,
+                find(accounts, r.optString("to_account"))?.id,
+                repo.registeredSource(accounts, v.p.rawText.ifBlank { v.p.label }, v.p.packageName, appToo = false)?.id,
+                incoming = v.reading.income ?: (e.type == EntryType.INCOME.name),
+            )
             val fix = DonRepository.AiFix(
                 kind,
-                from = find(accounts, r.optString("from_account"))?.id,
-                to = find(accounts, r.optString("to_account"))?.id,
+                from = from,
+                to = to,
                 balanceAccount = find(accounts, r.optString("balance_account"))?.id,
                 category = r.optString("category").takeIf { id -> id.isNotBlank() && Category.entries.any { it.name == id } },
             )
@@ -203,6 +209,7 @@ object NotifJudge {
         SAVINGS 적금·저축으로 옮김, CARD_BILL 카드값, CASH 현금 뽑기, CHARGE 페이·머니 충전, REFUND 환불, IGNORE 돈이 안 움직인 알림.
         - 상대가 "금융사: ○○"(은행·증권사 이름만)이거나 "사람: 나(예금주)"면 내 계좌끼리(TRANSFER). 증권사로 옮긴 돈은 TRANSFER.
         - from_account·to_account는 반드시 accounts의 name 중에서 그대로 골라. 모르면 "". 나간 돈이면 from은 이 알림 앱의 계좌, 들어온 돈이면 to가 이 알림 앱의 계좌야.
+        - source_account가 있으면 사용자가 등록해 둔 '이 알림이 온 통장'이야. 나간 돈이면 from, 들어온 돈이면 to를 그 통장으로 해.
         - category는 지출·수입일 때 분류 id (FOOD, CAFE, DELIVERY, TRANSPORT, SHOPPING, LIVING, HEALTH, CULTURE, EVENT, EDUCATION, BILLS, ETC / SALARY, SIDE_INCOME, ALLOWANCE, INTEREST, OTHER_INCOME), 아니면 "".
         - sure는 칸들만 보고 분명할 때만 true. 헷갈리면 false (그러면 사용자에게 물어봐).
         - why는 한국어 한 문장.
@@ -229,6 +236,7 @@ object NotifJudge {
         val o = base(p, counterparty(p, repo), apps)
             .put("app_guess", JSONObject().put("kind", g?.kind?.name ?: "").put("from", g?.from?.let(names::get) ?: "").put("to", g?.to?.let(names::get) ?: "").put("why", g?.why.orEmpty()))
             .put("accounts", accountsJson(accounts, apps))
+            .putSource(repo, accounts, p)
         return AiRequest(SYSTEM, o.toString(), QUESTION_SCHEMA, maxTokens = 1_500, quick = true)
     }
 
@@ -257,6 +265,7 @@ object NotifJudge {
         kind: SPEND 지출(가게·남에게 쓴 돈), FIXED 고정 지출, INCOME 수입(남이 보낸 돈·이자), SALARY 월급, TRANSFER 내 계좌끼리 옮긴 돈,
         SAVINGS 적금·저축으로 옮김, CARD_BILL 카드값, CASH 현금 뽑기, CHARGE 페이·머니 충전, REFUND 환불, IGNORE 돈이 안 움직인 알림.
         - direction이 나감이면 SPEND·FIXED·TRANSFER·SAVINGS·CARD_BILL·CASH·CHARGE 중에서, 들어옴이면 INCOME·SALARY·TRANSFER·REFUND 중에서 골라.
+        - source_account가 있으면 사용자가 등록해 둔 '이 알림이 온 통장'이야. 나감이면 from, 들어옴이면 to를 그 통장으로 해.
         - 상대가 "금융사: ○○"(은행·증권사 이름만)이거나 "사람: 나(예금주)"이면 내 계좌끼리(TRANSFER). 증권사로 옮긴 돈도 TRANSFER.
           "사람: 다른 사람"이면 나감은 SPEND, 들어옴은 INCOME.
         - 가게·결제대행(payment_gateway)·카드사 결제면 SPEND. 카드사로 나간 "카드대금·결제대금"은 CARD_BILL, ATM·현금 인출은 CASH, 페이·머니 충전은 CHARGE.
@@ -315,7 +324,23 @@ object NotifJudge {
             }
             .put("recorded", recorded)
             .put("accounts", accountsJson(accounts, apps))
+            .putSource(repo, accounts, v.p)
         return AiRequest(REVIEW_SYSTEM, o.toString(), REVIEW_SCHEMA, maxTokens = 1_500, quick = true)
+    }
+
+    /**
+     * 사용자가 통장에 등록해 둔 끝 번호·글자로 '이 알림이 온 통장'이 정해지면 그 이름만 알려 준다
+     * (끝 번호와 알림 글은 보내지 않는다 — 맞춰 보는 것은 폰 안에서).
+     */
+    private fun JSONObject.putSource(repo: DonRepository, accounts: List<AccountEntity>, p: ParsedPayment): JSONObject = apply {
+        repo.registeredSource(accounts, p.rawText.ifBlank { p.label }, p.packageName, appToo = false)?.let { put("source_account", it.name) }
+    }
+
+    /** AI가 고른 보낸·받은 곳에 등록해 둔 '알림이 온 통장'을 얹는다 (등록한 것이 AI 짐작보다 확실하다) */
+    private fun withSource(from: Long?, to: Long?, source: Long?, incoming: Boolean): Pair<Long?, Long?> = when {
+        source == null -> from to to
+        incoming -> from.takeIf { it != source } to source
+        else -> source to to.takeIf { it != source }
     }
 
     private fun find(accounts: List<AccountEntity>, name: String?): AccountEntity? {
@@ -326,8 +351,12 @@ object NotifJudge {
 
     private suspend fun applyQuestion(c: Context, repo: DonRepository, q: ReviewItemEntity, r: JSONObject, accounts: List<AccountEntity>, apps: Map<String, String>): Boolean {
         val kind = AskKind.entries.firstOrNull { it.name == r.optString("kind") && it != AskKind.SETTLE } ?: return false
-        val from = find(accounts, r.optString("from_account"))?.id
-        val to = find(accounts, r.optString("to_account"))?.id
+        val (from, to) = withSource(
+            find(accounts, r.optString("from_account"))?.id,
+            find(accounts, r.optString("to_account"))?.id,
+            repo.registeredSource(accounts, q.rawText, q.packageName, appToo = false)?.id,
+            incoming = q.action == RuleAction.INCOME.name || q.action == RuleAction.REFUND.name,
+        )
         val cat = r.optString("category").takeIf { id -> id.isNotBlank() && Category.entries.any { it.name == id } }
         val why = r.optString("why").take(80)
         val old = AskGuess.decode(q.guess)

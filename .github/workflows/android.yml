@@ -52,7 +52,7 @@ jobs:
       # APK를 올린 뒤에 돌고, 실패해도 빌드를 막지 않는다
       - name: 위젯 그림 남기기
         continue-on-error: true
-        run: ./gradlew :app:testDebugUnitTest --tests '*WidgetsTest*' --tests '*PayConfirmShotTest*' -Pscreenshots --console=plain
+        run: ./gradlew :app:testDebugUnitTest --tests '*WidgetsTest*' --tests '*ShotTest*' -Pscreenshots --console=plain
 
       - uses: actions/upload-artifact@v4
         continue-on-error: true

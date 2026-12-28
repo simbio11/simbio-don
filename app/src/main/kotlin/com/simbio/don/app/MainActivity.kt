@@ -950,6 +950,9 @@ class MainActivity : ComponentActivity() {
                         onCheck = { screens.push(Overlay.AssetCheck) },
                         onAddPot = { screens.push(Overlay.EditAccount(null, com.simbio.don.app.data.AccountType.SAVINGS)) },
                         onBalanceFix = { screens.push(Overlay.BalanceFix) },
+                        month = remember(home.today) { vm.entriesBetween(home.today.withDayOfMonth(1), home.today) }
+                            .collectAsStateWithLifecycle(emptyList()).value,
+                        appNames = vm.appRules.collectAsStateWithLifecycle().value.associate { it.packageName to it.displayName },
                         questions = vm.accountQuestions.collectAsStateWithLifecycle().value,
                         onChooseAccount = { e, id, remember -> vm.chooseAccount(e.id, id, remember) },
                         onNewAccount = { e -> vm.registerNewAccount(e) { name -> Toast.makeText(this, "'$name'을 내 통장으로 등록했어요", Toast.LENGTH_SHORT).show() } },
@@ -1456,6 +1459,11 @@ class MainActivity : ComponentActivity() {
                         onTransfer = { open(Overlay.Edit(null, transferDraft(home, b.account))) },
                         onOpen = { open(Overlay.Edit(it)) },
                         onBack = close,
+                        today = home.today,
+                        appNames = vm.appRules.collectAsStateWithLifecycle().value.associate { it.packageName to it.displayName },
+                        onSpend = {
+                            open(Overlay.Edit(null, EntryDraft(home.today, 0, "", EntryType.SPEND, Category.ETC, "", false, accountId = o.id)))
+                        },
                     )
                 }
             }

@@ -1,0 +1,139 @@
+package com.simbio.don.app
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
+import com.simbio.don.app.data.AccountBalance
+import com.simbio.don.app.data.AccountEntity
+import com.simbio.don.app.data.AccountType
+import com.simbio.don.app.data.AppRuleEntity
+import com.simbio.don.app.data.EntryEntity
+import com.simbio.don.app.notify.PayLog
+import com.simbio.don.app.ui.AccountDetailScreen
+import com.simbio.don.app.ui.AccountEditScreen
+import com.simbio.don.app.ui.AssetsScreen
+import com.simbio.don.app.ui.DonColors
+import com.simbio.don.app.ui.DonPalette
+import com.simbio.don.app.ui.DonTheme
+import com.simbio.don.app.ui.PayCheckScreen
+import com.simbio.don.app.ui.PayStatus
+import com.simbio.don.budget.Category
+import com.simbio.don.budget.EntrySource
+import com.simbio.don.budget.EntryType
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.time.LocalDate
+
+/**
+ * 돈 알림 창 점검·통장 지갑 화면 그림 (0.57). `-Pscreenshots`로 돌리면 app/build/screenshots/w*.png.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "ko-rKR-w400dp-h880dp-xhdpi")
+class WalletShotTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private var scene by mutableIntStateOf(0)
+    private val today = LocalDate.of(2026, 10, 27)
+
+    private val salary = AccountEntity(id = 1, name = "월급 통장", type = AccountType.BANK.name, opening = 0, sortOrder = 0, packageName = "com.kebhana.hanapush", tails = "u8507")
+    private val living = AccountEntity(id = 2, name = "생활비 통장", type = AccountType.BANK.name, opening = 0, sortOrder = 1, packageName = "com.shinhan.sbanking", words = "viva.republica.toss|생활비")
+    private val card = AccountEntity(id = 3, name = "신한카드", type = AccountType.CARD.name, opening = 0, sortOrder = 2, packageName = "com.shcard.smartpay", tails = "c1234")
+    private val saving = AccountEntity(id = 4, name = "비상금 통장", type = AccountType.SAVINGS.name, opening = 0, sortOrder = 3)
+    private val accounts = listOf(salary, living, card, saving)
+    private val names = accounts.associate { it.id to it.name }
+    private val apps = mapOf("com.kebhana.hanapush" to "하나은행", "com.shinhan.sbanking" to "신한은행", "com.shcard.smartpay" to "신한 SOL페이", "viva.republica.toss" to "토스")
+    private val rules = apps.map { AppRuleEntity(it.key, it.value, true, "") }
+
+    private var next = 1L
+    private fun entry(day: Int, type: EntryType, amount: Long, label: String, account: Long?, to: Long? = null, category: Category = Category.ETC) = EntryEntity(
+        id = next++, epochDay = today.withDayOfMonth(day).toEpochDay(), amount = amount, label = label, type = type.name,
+        source = EntrySource.NOTIFICATION.name, category = category.name, accountId = account, toAccountId = to, minuteOfDay = 9 * 60 + day,
+    )
+
+    private val entries = listOf(
+        entry(27, EntryType.SPEND, 6_500, "스타벅스", 2, category = Category.CAFE),
+        entry(26, EntryType.SPEND, 12_000, "김밥천국", 2, category = Category.FOOD),
+        entry(25, EntryType.INCOME, 3_300_000, "(주)회사", 1, category = Category.SALARY),
+        entry(25, EntryType.TRANSFER, 900_000, "이체", 1, to = 2),
+        entry(25, EntryType.TRANSFER, 300_000, "이체", 1, to = 4),
+        entry(20, EntryType.TRANSFER, 450_000, "카드값", 2, to = 3),
+    )
+
+    @Before
+    fun setUp() {
+        DonColors.palette = DonPalette.Light
+    }
+
+    private fun shot(name: String) {
+        rule.waitForIdle()
+        val dir = System.getProperty("screenshotDir") ?: return
+        val bmp = rule.runOnUiThread {
+            val view = rule.activity.window.decorView
+            Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) }
+        }
+        File(dir).apply { mkdirs() }.resolve("$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test
+    fun `점검 화면과 통장 지갑 그림`() {
+        rule.setContent {
+            DonTheme {
+                Box(Modifier.fillMaxSize().background(DonColors.Bg)) {
+                    when (scene) {
+                        0 -> PayCheckScreen(
+                            status = PayStatus(listener = true, connected = true, notify = false, overlay = false, battery = false),
+                            watched = listOf("토스", "신한은행", "신한 SOL페이"),
+                            unread = listOf("com.samsung.android.spay" to "삼성 월렛"),
+                            log = listOf(
+                                PayLog.Item(1_793_000_000_000, "신한 SOL페이", 6_500, "적었지만 알림 권한이 없어 아무것도 못 띄웠어요", false),
+                                PayLog.Item(1_792_990_000_000, "토스", null, "돈 알림이 아니라고 봤어요", false),
+                            ),
+                            test = null,
+                            onBack = {}, onListener = {}, onReconnect = {}, onNotify = {}, onOverlay = {}, onAppInfo = {}, onBattery = {},
+                            onPopupOn = {}, onTest = {}, onWatch = {},
+                        )
+                        1 -> AssetsScreen(
+                            balances = listOf(AccountBalance(salary, 2_100_000), AccountBalance(living, 431_500), AccountBalance(card, -18_500), AccountBalance(saving, 1_300_000)),
+                            onOpen = {}, onAdd = {}, onTransfer = {}, month = entries, appNames = apps,
+                        )
+                        2 -> AccountDetailScreen(
+                            balance = AccountBalance(living, 431_500),
+                            entries = entries.filter { it.accountId == 2L || it.toAccountId == 2L },
+                            accountNames = names,
+                            onEdit = {}, onTransfer = {}, onOpen = {}, onBack = {}, today = today, appNames = apps,
+                        )
+                        else -> AccountEditScreen(existing = living, rules = rules, onSave = { _, _ -> }, onDelete = null, onBack = {}, current = 431_500)
+                    }
+                }
+            }
+        }
+        rule.onNodeWithText("돈 알림 창 점검").assertExists()
+        shot("w1_pay_check")
+        scene = 1
+        rule.onNodeWithText("이번 달 통장끼리 옮긴 돈").assertExists()
+        shot("w2_wallets")
+        scene = 2
+        rule.onNodeWithText("다른 통장에서").assertExists()
+        shot("w3_wallet_detail")
+        scene = 3
+        rule.onNodeWithText("이 통장으로 오는 알림").performScrollTo().assertExists()
+        shot("w4_wallet_alert_source")
+    }
+}

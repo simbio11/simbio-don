@@ -5,6 +5,7 @@ package com.simbio.don.notify
  * 같은 앱에서 카드가 여러 장이어도 다음부터는 끝자리로 저절로 자산을 정한다.
  *
  * 돌려주는 값은 종류 글자 + 숫자: 카드 `c1234`, 계좌 `a88507`.
+ * 사용자가 통장에 직접 적어 둔 끝 번호는 `u1234` — 알림의 끝자리가 그 숫자로 끝나거나, 알림에 그 번호가 따로 보이면 맞는 것으로.
  */
 object AccountHints {
     // "신한카드(1234)승인", "KB국민카드[1234]"
@@ -41,6 +42,23 @@ object AccountHints {
 
     fun encode(tails: Collection<String>): String = tails.distinct().joinToString(",")
 
-    /** 사람이 읽는 말: `c1234` → "카드 끝 1234", `a88507` → "계좌 끝 88507" */
-    fun label(tail: String): String = (if (tail.startsWith("c")) "카드 끝 " else "계좌 끝 ") + tail.drop(1)
+    /** 사람이 읽는 말: `c1234` → "카드 끝 1234", `a88507` → "계좌 끝 88507", `u1234` → "끝 1234" */
+    fun label(tail: String): String = (if (tail.startsWith("c")) "카드 끝 " else if (tail.startsWith("u")) "끝 " else "계좌 끝 ") + tail.drop(1)
+
+    /** 직접 적는 끝 번호를 저장 모양으로: 숫자만 3~6자리, 아니면 null */
+    fun typed(input: String): String? = input.filter { it.isDigit() }.takeIf { it.length in 3..6 }?.let { "u$it" }
+
+    /**
+     * 자산에 저장한 끝자리 [saved]가 이 알림([text], 거기서 읽은 끝자리 [found])의 것인지.
+     * 앱이 배운 것(`c…`·`a…`)은 똑같아야 하고, 직접 적은 것(`u…`)은 끝자리가 그 숫자로 끝나거나
+     * 알림에 그 번호가 금액·날짜가 아닌 자리에 따로 보이면.
+     */
+    fun matches(saved: String, found: String?, text: String): Boolean {
+        if (!saved.startsWith("u")) return saved == found
+        val digits = saved.drop(1)
+        if (digits.length < 3) return false
+        val seen = found?.drop(1)?.filter { it.isDigit() }.orEmpty()
+        if (seen.length >= 3 && (seen.endsWith(digits) || (seen.length >= 4 && digits.endsWith(seen)))) return true
+        return Regex("(?<![\\d,.:/])$digits(?![\\d,.:/원-])").containsMatchIn(text)
+    }
 }

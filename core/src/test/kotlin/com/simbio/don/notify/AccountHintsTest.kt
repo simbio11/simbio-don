@@ -5,7 +5,9 @@ import com.simbio.don.budget.Category
 import com.simbio.don.budget.CategoryGuesser
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class AccountHintsTest {
     @Test
@@ -51,5 +53,26 @@ class AccountHintsTest {
         assertEquals(90, AutoRate(20, 2).percent)
         assertEquals(0, AutoRate(5, 9).percent)
         assertEquals("최근 20건 중 18건은 알아서 · 2건 확인 필요", AutoRate(20, 2).label)
+    }
+
+    @Test
+    fun 직접_적은_끝_번호는_끝자리나_따로_보이는_번호로_맞춘다() {
+        assertEquals("u1234", AccountHints.typed(" 1234 "))
+        assertEquals("u88507", AccountHints.typed("끝 88507"))
+        assertEquals(null, AccountHints.typed("12"))
+        assertEquals("끝 1234", AccountHints.label("u1234"))
+        // 알림의 끝자리가 그 번호로 끝나면
+        assertTrue(AccountHints.matches("u8507", "a88507", "출금 240-******-88507"))
+        assertTrue(AccountHints.matches("u1234", "c1234", "신한카드(1234)승인"))
+        // 끝자리를 못 읽는 모양이어도 번호가 따로 보이면
+        assertTrue(AccountHints.matches("u1234", null, "[1234계좌] 출금 5,000원"))
+        // 금액·날짜·시각 속 숫자는 아니다
+        assertFalse(AccountHints.matches("u1234", null, "출금 1234원"))
+        assertFalse(AccountHints.matches("u1234", null, "출금 1,234,000원"))
+        assertFalse(AccountHints.matches("u2026", null, "2026/12/28 출금"))
+        assertFalse(AccountHints.matches("u2026", null, "2026-12-28 출금"))
+        // 앱이 배운 끝자리는 똑같아야
+        assertTrue(AccountHints.matches("c1234", "c1234", ""))
+        assertFalse(AccountHints.matches("c1234", "c51234", "1234"))
     }
 }

@@ -261,7 +261,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ── 자산 ──
     val accountBalances = repo.accountBalances.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    fun saveAccount(a: com.simbio.don.app.data.AccountEntity, balance: Long? = null) = viewModelScope.launch { repo.saveAccount(a, balance) }
+    fun entriesBetween(from: LocalDate, to: LocalDate) = repo.entriesBetweenDays(from, to)
+
+    fun saveAccount(a: com.simbio.don.app.data.AccountEntity, balance: Long? = null) = viewModelScope.launch {
+        val saved = repo.saveAccount(a, balance)
+        // 등록한 알림 정보(앱·끝 번호·글자)로 최근의 짐작 기록도 이 통장으로
+        repo.applyHints(if (a.id != 0L) a.id else saved)
+    }
 
     fun deleteAccount(a: com.simbio.don.app.data.AccountEntity) = viewModelScope.launch { repo.deleteAccount(a) }
 

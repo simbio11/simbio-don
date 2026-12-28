@@ -139,7 +139,16 @@ private enum class AccountRole(val title: String, val type: AccountType, val kin
 }
 
 /** 첫 설정 자산 한 줄: 은행·카드사 이름으로 고르고, 이름·잔액 */
-private data class AccountRow(val key: Int, val role: AccountRole, val inst: String? = null, val nick: String = "", val amount: String = "", val touched: Boolean = false) {
+private data class AccountRow(
+    val key: Int,
+    val role: AccountRole,
+    val inst: String? = null,
+    val nick: String = "",
+    val amount: String = "",
+    val touched: Boolean = false,
+    /** 알림에 찍히는 계좌·카드 끝 번호 (선택) */
+    val tail: String = "",
+) {
     val institution get() = com.simbio.don.notify.Institutions.named(inst)
     fun name(): String = nick.trim().ifBlank {
         institution?.let { listOf(it.name, role.suffix).filter { s -> s.isNotBlank() }.joinToString(" ") }
@@ -242,7 +251,7 @@ fun OnboardingScreen(
         val links = linkedApps().toMap()
         val accounts = rows.map { r ->
             val v = (if (r.role == AccountRole.LIVING && !r.touched) balance else r.amount).toLongOrNull() ?: 0
-            DonRepository.AccountDraft(r.name(), r.role.type, if (r.role == AccountRole.CARD) -v else v, links[r.key])
+            DonRepository.AccountDraft(r.name(), r.role.type, if (r.role == AccountRole.CARD) -v else v, links[r.key], com.simbio.don.notify.AccountHints.typed(r.tail).orEmpty())
         }
         val labels = appChoices.associate { it.packageName to it.label } +
             rows.mapNotNull { r -> links[r.key]?.let { it to (installedMap[it] ?: r.institution!!.name) } }
@@ -646,6 +655,16 @@ private fun AccountRowCard(r: AccountRow, shownAmount: String, app: String?, app
             shownAmount,
             { onChange(r.copy(amount = it, touched = true)) },
         )
+        if (r.role.kind == com.simbio.don.notify.InstitutionKind.BANK || r.role.kind == com.simbio.don.notify.InstitutionKind.CARD) {
+            OutlinedTextField(
+                value = r.tail,
+                onValueChange = { v -> onChange(r.copy(tail = v.filter { it.isDigit() }.take(6))) },
+                label = { Text("끝 번호 (선택 · 알림에 찍히는 3~6자리)") },
+                singleLine = true,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }
 

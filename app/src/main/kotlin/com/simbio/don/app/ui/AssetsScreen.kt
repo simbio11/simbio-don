@@ -4,6 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -30,12 +33,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.simbio.don.app.data.AccountBalance
 import com.simbio.don.app.data.AccountBalances
 import com.simbio.don.app.data.AccountEntity
 import com.simbio.don.app.data.AccountType
+import com.simbio.don.app.data.AccountWords
+import com.simbio.don.app.data.WalletFlow
+import com.simbio.don.app.data.Wallets
 import com.simbio.don.app.data.AppRuleEntity
 import com.simbio.don.app.data.EntryEntity
 import com.simbio.don.app.data.enumOr
@@ -48,6 +55,8 @@ import com.simbio.don.app.ui.kit.SubButton
 import com.simbio.don.app.ui.kit.TextButton
 import com.simbio.don.app.ui.kit.UiIcon
 import com.simbio.don.app.ui.kit.card
+import com.simbio.don.budget.EntryType
+import com.simbio.don.notify.AccountHints
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -90,6 +99,10 @@ fun AssetsScreen(
     questions: List<com.simbio.don.app.data.EntryEntity> = emptyList(),
     onChooseAccount: (com.simbio.don.app.data.EntryEntity, Long, Boolean) -> Unit = { _, _, _ -> },
     onNewAccount: ((com.simbio.don.app.data.EntryEntity) -> Unit)? = null,
+    /** 이번 달 기록 (통장마다 들어온·나간 돈과 통장끼리 옮긴 돈) */
+    month: List<EntryEntity> = emptyList(),
+    /** 알림 앱 패키지 → 이름 */
+    appNames: Map<String, String> = emptyMap(),
 ) {
     val shown = balances.filter { !it.account.hidden }
     Column(
@@ -117,6 +130,7 @@ fun AssetsScreen(
                 Button(onClick = onAdd, modifier = Modifier.fillMaxWidth()) { Text("자산 추가하기") }
             }
         }
+        WalletMoves(month, balances.associate { it.account.id to it.account.name })
         AccountType.entries.forEach { t ->
             val group = shown.filter { it.type == t }
             if (group.isEmpty()) return@forEach
@@ -126,22 +140,44 @@ fun AssetsScreen(
                     val sum = group.sumOf { it.balance }
                     Text((if (sum < 0) "−" else "") + won(kotlin.math.abs(sum)), fontSize = 13.sp, color = DonColors.InkMuted)
                 }
-                group.forEach { b -> AccountRow(b) { onOpen(b.account) } }
+                group.forEach { b -> AccountRow(b, Wallets.flow(month, b.account.id), Wallets.source(b.account, appNames)) { onOpen(b.account) } }
             }
         }
         val hidden = balances.filter { it.account.hidden }
         if (hidden.isNotEmpty()) {
             Column(Modifier.fillMaxWidth().card().padding(horizontal = 16.dp, vertical = 10.dp)) {
                 Text("숨긴 자산 (합계에서 빠짐)", fontSize = 13.sp, color = DonColors.InkMuted, modifier = Modifier.padding(vertical = 6.dp))
-                hidden.forEach { b -> AccountRow(b) { onOpen(b.account) } }
+                hidden.forEach { b -> AccountRow(b, WalletFlow(), null) { onOpen(b.account) } }
             }
         }
         Spacer(Modifier.height(80.dp))
     }
 }
 
+/** 통장끼리 옮긴 돈 (이번 달): 어디서 어디로 */
 @Composable
-private fun AccountRow(b: AccountBalance, onClick: () -> Unit) {
+private fun WalletMoves(month: List<EntryEntity>, names: Map<Long, String>) {
+    val moves = Wallets.moves(month).filter { it.from in names && it.to in names }
+    if (moves.isEmpty()) return
+    Column(Modifier.fillMaxWidth().card().padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Text("이번 달 통장끼리 옮긴 돈", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = DonColors.InkSoft, modifier = Modifier.padding(vertical = 6.dp))
+        moves.take(6).forEach { m ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "${names[m.from]} → ${names[m.to]}" + (if (m.count > 1) " (${m.count}번)" else ""),
+                    fontSize = 13.sp,
+                    color = DonColors.Ink,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(won(m.amount), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = DonColors.Transfer)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AccountRow(b: AccountBalance, flow: WalletFlow, source: String?, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -150,7 +186,15 @@ private fun AccountRow(b: AccountBalance, onClick: () -> Unit) {
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(b.account.name, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = DonColors.Ink)
-            if (b.account.packageName != null) Text("결제 알림 연결됨", fontSize = 11.sp, color = DonColors.InkMuted)
+            val moved = listOfNotNull(
+                flow.income.takeIf { it != 0L }?.let { "들어옴 ${won(it)}" },
+                flow.spent.takeIf { it > 0L }?.let { "씀 ${won(it)}" },
+                flow.sent.takeIf { it != 0L }?.let { "보냄 ${won(it)}" },
+                flow.received.takeIf { it != 0L }?.let { "받음 ${won(it)}" },
+            )
+            if (moved.isNotEmpty()) Text(moved.joinToString(" · "), fontSize = 11.sp, color = DonColors.InkSoft)
+            if (source != null) Text("알림: $source", fontSize = 11.sp, color = DonColors.InkMuted, maxLines = 1)
+            else if (b.type != AccountType.CASH && !b.account.hidden) Text("알림 등록 안 됨", fontSize = 11.sp, color = DonColors.Warn)
         }
         Text(
             balanceText(b),
@@ -161,7 +205,7 @@ private fun AccountRow(b: AccountBalance, onClick: () -> Unit) {
     }
 }
 
-/** 자산 하나: 잔액과 그 자산으로 적은 기록 (달마다) */
+/** 통장(지갑) 하나: 잔액 · 이번 달 들어온·쓴·보낸·받은 돈 · 통장끼리 · 기록 (달마다) */
 @Composable
 fun AccountDetailScreen(
     balance: AccountBalance,
@@ -171,33 +215,81 @@ fun AccountDetailScreen(
     onTransfer: () -> Unit,
     onOpen: (EntryEntity) -> Unit,
     onBack: () -> Unit,
+    today: LocalDate = LocalDate.now(),
+    appNames: Map<String, String> = emptyMap(),
+    /** 이 통장에서 쓴 돈 적기 */
+    onSpend: () -> Unit = {},
 ) {
     val id = balance.account.id
+    var filter by remember { mutableStateOf(WalletFilter.ALL) }
+    val month = entries.filter { YearMonth.from(LocalDate.ofEpochDay(it.epochDay)) == YearMonth.from(today) && it.epochDay <= today.toEpochDay() }
     Column(Modifier.fillMaxSize().background(DonColors.Bg)) {
         BackBar(balance.account.name, onBack, trailing = { TextButton(onClick = onEdit) { Text("수정") } })
-        LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+        LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
-                Column(Modifier.fillMaxWidth().card().padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.fillMaxWidth().card().padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconBubble(balance.type.icon(), balance.type.tint(), 36.dp)
                         Spacer(Modifier.width(10.dp))
                         Text(balance.type.label, fontSize = 13.sp, color = DonColors.InkMuted)
                     }
                     Text(balanceText(balance), fontSize = 28.sp, fontWeight = FontWeight.Bold, color = if (balance.balance < 0) DonColors.Expense else DonColors.Ink)
-                    Text("처음 잔액 ${won(balance.account.opening)}에서 시작해 아래 기록으로 계산했어요. 실제와 다르면 자산 탭의 \"잔액 맞추기\"에서 차이를 빠진 지출·입금으로 남기거나 잔액만 맞춰요.", fontSize = 12.sp, color = DonColors.InkMuted)
-                    SubButton(onClick = onTransfer, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (balance.type == AccountType.CARD) "카드값 내기 (이체)" else "이체 적기")
+                    if (balance.type != AccountType.CASH) {
+                        val source = Wallets.source(balance.account, appNames)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                if (source != null) "알림: $source" else "알림을 등록하면 이 통장 알림을 저절로 여기에 적어요.",
+                                fontSize = 12.sp,
+                                color = if (source != null) DonColors.InkSoft else DonColors.Warn,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            SmallButton(onClick = onEdit) { Text(if (source != null) "알림 고치기" else "알림 등록") }
+                        }
                     }
+                    val f = Wallets.flow(month, id)
+                    Text("${today.monthValue}월", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = DonColors.InkSoft)
+                    Row(Modifier.fillMaxWidth()) {
+                        FlowCell("들어옴", f.income, DonColors.Income, Modifier.weight(1f))
+                        FlowCell("씀", f.spent, DonColors.Expense, Modifier.weight(1f))
+                    }
+                    Row(Modifier.fillMaxWidth()) {
+                        FlowCell("다른 통장으로", f.sent, DonColors.Transfer, Modifier.weight(1f))
+                        FlowCell("다른 통장에서", f.received, DonColors.Transfer, Modifier.weight(1f))
+                    }
+                    Wallets.moves(month).filter { it.from == id || it.to == id }.take(5).forEach { m ->
+                        val out = m.from == id
+                        val other = accountNames[if (out) m.to else m.from]
+                        if (other != null) {
+                            Text(
+                                (if (out) "→ $other " else "← $other ") + won(m.amount) + (if (m.count > 1) " (${m.count}번)" else ""),
+                                fontSize = 13.sp,
+                                color = DonColors.Ink,
+                            )
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SubButton(onClick = onSpend, modifier = Modifier.weight(1f)) { Text("지출 적기") }
+                        SubButton(onClick = onTransfer, modifier = Modifier.weight(1f)) {
+                            Text(if (balance.type == AccountType.CARD) "카드값 내기 (이체)" else "이체 적기")
+                        }
+                    }
+                    Text("처음 잔액 ${won(balance.account.opening)}에서 시작해 아래 기록으로 계산했어요. 실제와 다르면 자산 탭의 \"잔액 맞추기\"를 눌러 주세요.", fontSize = 11.sp, color = DonColors.InkMuted)
                 }
-                Spacer(Modifier.height(12.dp))
             }
-            if (entries.isEmpty()) item {
-                Text("이 자산으로 적은 기록이 없어요.", color = DonColors.InkMuted, fontSize = 14.sp, modifier = Modifier.padding(vertical = 16.dp))
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    WalletFilter.entries.forEach { w -> FilterChip(selected = filter == w, onClick = { filter = w }, label = { Text(w.label) }) }
+                }
             }
-            val months = entries.groupBy { YearMonth.from(LocalDate.ofEpochDay(it.epochDay)) }.toSortedMap(compareByDescending { it })
+            val shown = entries.filter { filter.keep(it) }
+            if (shown.isEmpty()) item {
+                Text("이 통장에 적힌 기록이 없어요.", color = DonColors.InkMuted, fontSize = 14.sp, modifier = Modifier.padding(vertical = 16.dp))
+            }
+            val months = shown.groupBy { YearMonth.from(LocalDate.ofEpochDay(it.epochDay)) }.toSortedMap(compareByDescending { it })
             months.forEach { (ym, list) ->
                 item(key = "m$ym") {
-                    Column(Modifier.padding(bottom = 10.dp).fillMaxWidth().card().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    Column(Modifier.fillMaxWidth().card().padding(horizontal = 16.dp, vertical = 10.dp)) {
                         val change = list.sumOf { com.simbio.don.app.data.AccountBalances.change(it, id) }
                         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                             Text("${ym.year}년 ${ym.monthValue}월", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = DonColors.Ink, modifier = Modifier.weight(1f))
@@ -214,6 +306,25 @@ fun AccountDetailScreen(
             }
             item { Spacer(Modifier.height(40.dp)) }
         }
+    }
+}
+
+private enum class WalletFilter(val label: String) {
+    ALL("전체"), SPEND("쓴 돈"), INCOME("들어온 돈"), MOVE("이체");
+
+    fun keep(e: EntryEntity): Boolean = when (this) {
+        ALL -> true
+        SPEND -> e.type == EntryType.SPEND.name || e.type == EntryType.EXCEPTION.name || e.type == EntryType.FIXED.name
+        INCOME -> e.type == EntryType.INCOME.name || e.type == EntryType.REFUND.name
+        MOVE -> e.type == EntryType.TRANSFER.name
+    }
+}
+
+@Composable
+private fun FlowCell(label: String, amount: Long, color: androidx.compose.ui.graphics.Color, modifier: Modifier) {
+    Column(modifier) {
+        Text(label, fontSize = 11.sp, color = DonColors.InkMuted)
+        Text(won(amount), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = if (amount == 0L) DonColors.InkMuted else color)
     }
 }
 
@@ -238,6 +349,22 @@ fun AccountEditScreen(
     var debt by remember { mutableStateOf((shownBalance ?: 0) < 0) }
     var pkg by remember { mutableStateOf(existing?.packageName) }
     var hidden by remember { mutableStateOf(existing?.hidden ?: false) }
+    // 이 통장의 알림을 알아보는 끝 번호·글자
+    var tails by remember { mutableStateOf(AccountHints.parse(existing?.tails.orEmpty())) }
+    var digits by remember { mutableStateOf("") }
+    var words by remember { mutableStateOf(AccountWords.parse(existing?.words.orEmpty())) }
+    var word by remember { mutableStateOf("") }
+    var wordApp by remember { mutableStateOf<String?>(null) }
+    fun addDigits() {
+        AccountHints.typed(digits)?.let { tails = (tails + it).distinct(); digits = "" }
+    }
+    fun addWord() {
+        val w = AccountWords.clean(word)
+        if (w.length >= 2) {
+            words = words.filterNot { it.packageName == wordApp && it.word.equals(w, ignoreCase = true) } + AccountWords.Rule(w, wordApp)
+            word = ""
+        }
+    }
     var confirmDelete by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().background(DonColors.Bg)) {
@@ -331,16 +458,24 @@ fun AccountEditScreen(
                     color = DonColors.InkMuted,
                 )
             }
-            if (rules.isNotEmpty()) {
-                FormCard("결제 알림 연결") {
-                    Text("고른 앱의 결제·입금 알림은 이 자산으로 적어요.", fontSize = 12.sp, color = DonColors.InkMuted)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                        FilterChip(selected = pkg == null, onClick = { pkg = null }, label = { Text("연결 안 함") })
-                        rules.filter { it.enabled }.forEach { r ->
-                            FilterChip(selected = pkg == r.packageName, onClick = { pkg = r.packageName }, label = { Text(r.displayName) })
-                        }
-                    }
-                }
+            if (type != AccountType.CASH) {
+                AlertSourceCard(
+                    rules = rules,
+                    pkg = pkg,
+                    onPkg = { pkg = it },
+                    tails = tails,
+                    onRemoveTail = { t -> tails = tails - t },
+                    digits = digits,
+                    onDigits = { digits = it },
+                    onAddDigits = ::addDigits,
+                    words = words,
+                    onRemoveWord = { r -> words = words - r },
+                    word = word,
+                    onWord = { word = it.take(30) },
+                    wordApp = wordApp,
+                    onWordApp = { wordApp = it },
+                    onAddWord = ::addWord,
+                )
             }
             if (existing != null) {
                 FormCard {
@@ -358,6 +493,9 @@ fun AccountEditScreen(
         BottomBar {
             Button(
                 onClick = {
+                    // "추가"를 안 누르고 저장해도 적어 둔 것은 넣는다
+                    addDigits()
+                    addWord()
                     val v = opening.toLongOrNull() ?: 0
                     val signed = if (type == AccountType.CARD || (debt && !type.grows)) -v else v
                     onSave(
@@ -367,6 +505,8 @@ fun AccountEditScreen(
                             opening = if (existing == null) signed else existing.opening,
                             packageName = pkg,
                             hidden = hidden,
+                            tails = AccountHints.encode(tails),
+                            words = AccountWords.encode(words),
                         ),
                         if (existing == null) null else signed,
                     )
@@ -385,6 +525,77 @@ fun AccountEditScreen(
             confirmButton = { TextButton(onClick = { onDelete(); onBack() }, color = DonColors.Warn) { Text("지우기") } },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("취소") } },
         )
+    }
+}
+
+/** 이 통장으로 오는 알림: 앱 · 카드/계좌 끝 번호 · 알림 속 글자. 등록한 알림은 묻지 않고 이 통장에 적는다 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AlertSourceCard(
+    rules: List<AppRuleEntity>,
+    pkg: String?,
+    onPkg: (String?) -> Unit,
+    tails: List<String>,
+    onRemoveTail: (String) -> Unit,
+    digits: String,
+    onDigits: (String) -> Unit,
+    onAddDigits: () -> Unit,
+    words: List<AccountWords.Rule>,
+    onRemoveWord: (AccountWords.Rule) -> Unit,
+    word: String,
+    onWord: (String) -> Unit,
+    wordApp: String?,
+    onWordApp: (String?) -> Unit,
+    onAddWord: () -> Unit,
+) {
+    val apps = rules.filter { it.enabled }
+    fun appName(p: String) = rules.firstOrNull { it.packageName == p }?.displayName ?: p
+    FormCard("이 통장으로 오는 알림") {
+        Text("등록해 두면 그 알림은 묻지 않고 이 통장에 적고, AI도 어디서 온 알림인지 알고 판단해요.", fontSize = 12.sp, color = DonColors.InkMuted)
+        if (apps.isNotEmpty()) {
+            Text("이 앱 알림은 이 통장", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = DonColors.InkSoft)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(selected = pkg == null, onClick = { onPkg(null) }, label = { Text("연결 안 함") })
+                apps.forEach { r -> FilterChip(selected = pkg == r.packageName, onClick = { onPkg(r.packageName) }, label = { Text(r.displayName) }) }
+            }
+        }
+        Text("카드·계좌 끝 번호 (알림에 찍히는 숫자)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = DonColors.InkSoft)
+        if (tails.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                tails.forEach { t -> FilterChip(selected = true, onClick = { onRemoveTail(t) }, label = { Text("${AccountHints.label(t)}  ✕") }) }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = digits,
+                onValueChange = { onDigits(it.filter { c -> c.isDigit() }.take(6)) },
+                label = { Text("끝 3~6자리") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            SmallButton(onClick = onAddDigits, enabled = digits.length >= 3) { Text("번호 추가") }
+        }
+        Text("알림에 이 글자가 있으면 (예: 다른 앱 알림의 은행 이름·통장 별명)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = DonColors.InkSoft)
+        if (words.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                words.forEach { r ->
+                    FilterChip(selected = true, onClick = { onRemoveWord(r) }, label = { Text("${r.packageName?.let(::appName) ?: "어느 앱이든"} · ${r.word}  ✕") })
+                }
+            }
+        }
+        if (apps.isNotEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                FilterChip(selected = wordApp == null, onClick = { onWordApp(null) }, label = { Text("어느 앱이든") })
+                apps.forEach { r -> FilterChip(selected = wordApp == r.packageName, onClick = { onWordApp(r.packageName) }, label = { Text("${r.displayName}만") }) }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(value = word, onValueChange = onWord, label = { Text("글자 (두 글자 이상)") }, singleLine = true, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp))
+            SmallButton(onClick = onAddWord, enabled = word.trim().length >= 2) { Text("글자 추가") }
+        }
     }
 }
 

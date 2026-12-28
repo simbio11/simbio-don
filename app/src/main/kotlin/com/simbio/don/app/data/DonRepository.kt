@@ -1330,7 +1330,7 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
     // ── 초기 설정 ──────────────────────────────────────────────
 
     /** 처음 설정에서 만들 자산 */
-    data class AccountDraft(val name: String, val type: AccountType, val opening: Long, val packageName: String? = null)
+    data class AccountDraft(val name: String, val type: AccountType, val opening: Long, val packageName: String? = null, val tails: String = "")
 
     /**
      * 처음 설정. 월급은 여기서 한 번만 받고, 다음 달부터는 월급날·입금 알림으로 자동으로 맞춘다.
@@ -1357,7 +1357,7 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
     ) = locked {
         saveLookLocked(look)
         val ids = accounts.mapIndexed { i, a ->
-            dao.saveAccount(AccountEntity(name = a.name.take(20), type = a.type.name, opening = a.opening, sortOrder = i, packageName = a.packageName))
+            dao.saveAccount(AccountEntity(name = a.name.take(20), type = a.type.name, opening = a.opening, sortOrder = i, packageName = a.packageName, tails = a.tails))
         }
         // 모으는 통장은 시작 금액을 첫 점검으로 남긴다 (다음 월급날부터 점검)
         accounts.forEachIndexed { i, a -> if (a.type.grows) dao.insertAssetCheck(AssetCheckEntity(accountId = ids[i], epochDay = today.toEpochDay(), value = a.opening)) }
@@ -1695,6 +1695,49 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
     /** 결제·입금을 적을 자산과, 앱이 짐작한 것인지 ([guess] — 골라 달라고 보인다) */
     private data class Routed(val id: Long?, val guess: Boolean)
 
+    /** 끝자리가 맞는 자산: 앱이 배운 것이 먼저, 그다음 직접 적어 둔 번호 */
+    private fun byTail(accounts: List<AccountEntity>, tail: String?, text: String): AccountEntity? {
+        val hints = com.simbio.don.notify.AccountHints
+        tail?.let { t -> accounts.firstOrNull { t in hints.parse(it.tails) } }?.let { return it }
+        return accounts.firstOrNull { a -> hints.parse(a.tails).any { it.startsWith("u") && hints.matches(it, tail, text) } }
+    }
+
+    /**
+     * 사용자가 등록해 둔 것만으로 정해지는 '이 알림이 온 통장': 끝 번호 → 글자 규칙 → 이은 앱. 짐작은 안 한다.
+     * (체크카드 결제는 카드 앱이 알려도 통장 돈이라 카드 자산으로 정하지 않는다)
+     * [appToo]가 false면 끝 번호·글자만 — 페이 앱처럼 여러 통장 알림을 보내는 앱이 있어서.
+     */
+    fun registeredSource(accounts: List<AccountEntity>, text: String, pkg: String?, appToo: Boolean = true): AccountEntity? {
+        val shown = accounts.filter { !it.hidden }
+        byTail(shown, com.simbio.don.notify.AccountHints.tail(text), text)?.let { return it }
+        AccountWords.match(shown, text, pkg)?.let { return it }
+        if (!appToo) return null
+        return shown.firstOrNull { pkg != null && it.packageName == pkg }?.takeUnless { it.type == AccountType.CARD.name && "체크" in text }
+    }
+
+    /**
+     * 통장에 알림(앱·끝 번호·글자)을 등록한 뒤: 최근 [days]일의 짐작이거나 자산 없는 기록 중 이 통장 것을 이 통장으로.
+     * 같은 글자 규칙이 다른 자산에 있으면 지운다 (한 규칙은 한 통장). 고친 수.
+     */
+    suspend fun applyHints(accountId: Long, days: Long = 60, today: LocalDate = LocalDate.now()): Int = locked {
+        val all = dao.accountsNow()
+        val target = all.firstOrNull { it.id == accountId } ?: return@locked 0
+        AccountWords.parse(target.words).forEach { rule ->
+            all.filter { it.id != accountId }.forEach { other ->
+                val next = AccountWords.remove(other.words, rule)
+                if (next != other.words) dao.saveAccount(other.copy(words = next))
+            }
+        }
+        val accounts = dao.accountsNow()
+        val since = today.minusDays(days).toEpochDay()
+        var n = 0
+        dao.allEntriesNow().filter { e ->
+            e.epochDay >= since && e.type != EntryType.TRANSFER.name && e.rawText != null && (e.acctGuess || unassigned(e)) &&
+                registeredSource(accounts, e.rawText, e.packageName)?.id == accountId
+        }.forEach { dao.updateEntry(it.copy(accountId = accountId, acctGuess = false)); n++ }
+        n
+    }
+
     /** 돈이 드나드는 자산이 둘 이상이면 어느 쪽인지 헷갈릴 수 있다 */
     private suspend fun ambiguous(): Boolean =
         dao.accountsNow().count { !it.hidden && it.type in SPENDABLE } > 1
@@ -1712,7 +1755,7 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
         val accounts = dao.accountsNow().filter { !it.hidden }
         val text = p.rawText.ifBlank { p.label }
         val tail = com.simbio.don.notify.AccountHints.tail(text)
-        tail?.let { t -> accounts.firstOrNull { t in com.simbio.don.notify.AccountHints.parse(it.tails) } }?.let { return Routed(it.id, false) }
+        byTail(accounts, tail, text)?.let { return Routed(it.id, false) }
         // 사용자가 알려 준 글자 규칙 ("토스 알림에 하나은행이 보이면 하나은행 생활비")
         AccountWords.match(accounts, text, p.packageName)?.let { return Routed(it.id, false) }
 
@@ -1761,7 +1804,7 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
         val cards = all.filter { it.type == AccountType.CARD.name && !it.hidden }
         val key = com.simbio.don.notify.CreditCards.key(company)
         val unknown = company == com.simbio.don.notify.CreditCards.UNKNOWN
-        tail?.let { t -> cards.firstOrNull { t in com.simbio.don.notify.AccountHints.parse(it.tails) } }?.let { return it.id }
+        tail?.let { t -> byTail(cards, t, "") }?.let { return it.id }
         if (!unknown) cards.firstOrNull { key in it.name }?.let { return it.id }
         cards.firstOrNull { it.packageName != null && it.packageName == pkg && fitsCompany(it, company) }?.let { return it.id }
         // 카드가 하나뿐이고 이름에 다른 카드사가 안 적혀 있으면 그 카드 (카드사를 모르는 결제면 하나뿐인 카드)
@@ -2631,6 +2674,9 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
     /** 최근 90일에 자주 쓴 지출 분류 (입력 화면에서 앞에) */
     suspend fun frequentCategories(today: LocalDate): List<Category> =
         QuickPicks.categories(dao.entriesBetweenNow(today.minusDays(90).toEpochDay(), today.toEpochDay()))
+
+    /** 날짜 사이의 기록 (통장 화면의 이번 달) */
+    fun entriesBetweenDays(from: LocalDate, to: LocalDate): Flow<List<EntryEntity>> = dao.entriesBetween(from.toEpochDay(), to.toEpochDay())
 
     fun entries(cycle: PayCycle): Flow<List<EntryEntity>> =
         dao.entriesBetween(cycle.start.toEpochDay(), cycle.end.toEpochDay())
@@ -4047,9 +4093,8 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
     /** 이 알림이 어느 내 통장 것인지: 알림 속 끝자리 → 그 앱과 이은 통장 (카드는 빼고) */
     private fun ownAccountOf(p: ParsedPayment, accounts: List<AccountEntity>): AccountEntity? {
         val shown = accounts.filter { !it.hidden && enumOr(it.type, AccountType.ETC) != AccountType.CARD }
-        com.simbio.don.notify.AccountHints.tail(p.rawText.ifBlank { p.label })?.let { t ->
-            shown.firstOrNull { t in com.simbio.don.notify.AccountHints.parse(it.tails) }?.let { return it }
-        }
+        val text = p.rawText.ifBlank { p.label }
+        byTail(shown, com.simbio.don.notify.AccountHints.tail(text), text)?.let { return it }
         AccountWords.match(shown, p.rawText.ifBlank { p.label }, p.packageName)?.let { return it }
         shown.firstOrNull { it.packageName == p.packageName }?.let { return it }
         // 앱이 아직 안 이어졌으면 그 앱 금융사의 내 자산 (이름으로)
@@ -4108,7 +4153,8 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
         return accounts.filter { !it.hidden && it.id != mine?.id && enumOr(it.type, AccountType.ETC) != AccountType.CARD }.firstOrNull { a ->
             (a.name.length >= 3 && a.name in text) ||
                 com.simbio.don.notify.AccountHints.parse(a.tails).any { t ->
-                    t.startsWith("a") && Regex("""\*[-*]*${Regex.escape(t.drop(1))}(?!\d)""").containsMatchIn(text)
+                    t.startsWith("a") && Regex("""\*[-*]*${Regex.escape(t.drop(1))}(?!\d)""").containsMatchIn(text) ||
+                        t.startsWith("u") && com.simbio.don.notify.AccountHints.matches(t, null, p.rawText)
                 }
         }
     }
