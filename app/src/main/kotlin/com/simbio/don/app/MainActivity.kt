@@ -953,6 +953,9 @@ class MainActivity : ComponentActivity() {
                         month = remember(home.today) { vm.entriesBetween(home.today.withDayOfMonth(1), home.today) }
                             .collectAsStateWithLifecycle(emptyList()).value,
                         appNames = vm.appRules.collectAsStateWithLifecycle().value.associate { it.packageName to it.displayName },
+                        recent = remember(home.today) { vm.entriesBetween(home.today.minusDays(40), home.today) }
+                            .collectAsStateWithLifecycle<List<com.simbio.don.app.data.EntryEntity>?>(null).value,
+                        today = home.today,
                         questions = vm.accountQuestions.collectAsStateWithLifecycle().value,
                         onChooseAccount = { e, id, remember -> vm.chooseAccount(e.id, id, remember) },
                         onNewAccount = { e -> vm.registerNewAccount(e) { name -> Toast.makeText(this, "'$name'을 내 통장으로 등록했어요", Toast.LENGTH_SHORT).show() } },

@@ -1,16 +1,20 @@
 package com.simbio.don.app
 
+import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
 import com.simbio.don.app.data.AccountBalance
 import com.simbio.don.app.data.AccountEntity
 import com.simbio.don.app.data.AccountType
@@ -25,6 +29,9 @@ import com.simbio.don.app.ui.DonPalette
 import com.simbio.don.app.ui.DonTheme
 import com.simbio.don.app.ui.PayCheckScreen
 import com.simbio.don.app.ui.PayStatus
+import com.simbio.don.app.ui.WalletSeen
+import com.simbio.don.app.ui.WalletStageCard
+import com.simbio.don.app.ui.kit.Motion
 import com.simbio.don.budget.Category
 import com.simbio.don.budget.EntrySource
 import com.simbio.don.budget.EntryType
@@ -84,9 +91,13 @@ class WalletShotTest {
         entry(20, EntryType.TRANSFER, 450_000, "카드값", 2, to = 3),
     )
 
+    private val app get() = ApplicationProvider.getApplicationContext<Application>()
+
     @Before
     fun setUp() {
         DonColors.palette = DonPalette.Light
+        Motion.reduced = false
+        app.getSharedPreferences("wallet_stage", 0).edit().clear().commit()
     }
 
     private fun shot(name: String) {
@@ -125,10 +136,11 @@ class WalletShotTest {
 
     @Test
     fun `통장 목록 그림`() {
+        WalletSeen.set(app, 1_000)
         show {
             AssetsScreen(
                 balances = listOf(AccountBalance(salary, 2_100_000), AccountBalance(living, 431_500), AccountBalance(card, -18_500), AccountBalance(saving, 1_300_000)),
-                onOpen = {}, onAdd = {}, onTransfer = {}, month = entries, appNames = apps,
+                onOpen = {}, onAdd = {}, onTransfer = {}, month = entries, appNames = apps, recent = entries, today = today,
             )
         }
         rule.onNodeWithText("이번 달 통장끼리 옮긴 돈").assertExists()
@@ -147,6 +159,37 @@ class WalletShotTest {
         }
         rule.onNodeWithText("다른 통장에서").assertExists()
         shot("w3_wallet_detail")
+    }
+
+    /** 지갑 사이로 돈이 오가는 모습을 0.064초마다 한 장씩 (이어 붙이면 움직임) */
+    @Test
+    fun `지갑 움직임 그림`() {
+        val moving = listOf(
+            entry(25, EntryType.INCOME, 3_300_000, "(주)회사", 1),
+            entry(25, EntryType.TRANSFER, 900_000, "이체", 1, to = 2),
+            entry(25, EntryType.TRANSFER, 300_000, "이체", 1, to = 4),
+            entry(26, EntryType.TRANSFER, 450_000, "카드값", 2, to = 3),
+            entry(27, EntryType.SPEND, 18_500, "올리브영", 3),
+            entry(27, EntryType.SPEND, 6_500, "스타벅스", 2),
+        )
+        WalletSeen.set(app, 0)
+        rule.mainClock.autoAdvance = false
+        show {
+            WalletStageCard(
+                listOf(AccountBalance(salary, 2_600_000), AccountBalance(living, 531_500), AccountBalance(card, -18_500), AccountBalance(saving, 1_300_000)),
+                moving, today, onOpen = {}, modifier = Modifier.padding(16.dp),
+            )
+        }
+        val dir = File(System.getProperty("screenshotDir")!!).apply { mkdirs() }
+        repeat(140) { i ->
+            rule.mainClock.advanceTimeBy(64)
+            val bmp = rule.runOnUiThread {
+                val view = rule.activity.window.decorView
+                Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) }
+            }
+            dir.resolve("wm_%03d.png".format(i)).outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        rule.onNodeWithText("이번 달 다시 보기").assertExists()
     }
 
     @Test

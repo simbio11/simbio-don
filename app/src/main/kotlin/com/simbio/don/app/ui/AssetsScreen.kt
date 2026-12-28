@@ -103,6 +103,9 @@ fun AssetsScreen(
     month: List<EntryEntity> = emptyList(),
     /** 알림 앱 패키지 → 이름 */
     appNames: Map<String, String> = emptyMap(),
+    /** 지갑 무대에서 돈이 오가는 것을 보여 줄 최근 기록. 아직 못 읽었으면 null */
+    recent: List<EntryEntity>? = null,
+    today: LocalDate = LocalDate.now(),
 ) {
     val shown = balances.filter { !it.account.hidden }
     Column(
@@ -110,6 +113,7 @@ fun AssetsScreen(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         ScreenTitle("자산", trailing = { SmallButton(onClick = onAdd) { Text("+ 자산 추가") } })
+        if (recent != null) WalletStageCard(shown, recent, today, onOpen = onOpen)
         NetWorthCard(balances, shown.size >= 2, onTransfer)
         AccountQuestionCard(questions, balances.map { it.account }, onChoose = onChooseAccount, limit = 50, onNewAccount = onNewAccount)
         if (shown.any(::fixable)) {
