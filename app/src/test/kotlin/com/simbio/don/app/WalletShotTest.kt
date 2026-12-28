@@ -28,7 +28,9 @@ import com.simbio.don.app.ui.PayStatus
 import com.simbio.don.budget.Category
 import com.simbio.don.budget.EntrySource
 import com.simbio.don.budget.EntryType
+import org.junit.Assume.assumeTrue
 import org.junit.Before
+import org.junit.BeforeClass
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -40,11 +42,22 @@ import java.time.LocalDate
 
 /**
  * 돈 알림 창 점검·통장 지갑 화면 그림 (0.57). `-Pscreenshots`로 돌리면 app/build/screenshots/w*.png.
+ * 그림을 남길 때만 돈다: 전체 테스트와 한 번에 돌면 앞 테스트가 남긴 일 때문에 화면이 '멈춤'이 안 돼 실패한다.
+ * 화면 동작은 WalletTest·PayCheckTest가 본다.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "ko-rKR-w400dp-h880dp-xhdpi")
 class WalletShotTest {
+    companion object {
+        /** 화면을 띄우기 전에 건너뛴다 */
+        @BeforeClass
+        @JvmStatic
+        fun onlyForShots() {
+            assumeTrue(System.getProperty("screenshotDir") != null)
+        }
+    }
+
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val today = LocalDate.of(2026, 10, 27)
