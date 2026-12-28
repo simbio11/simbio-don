@@ -337,29 +337,31 @@ private fun WalletCell(
     }
 }
 
-/** 지갑(또는 카드) 그림. [fill]만큼 지폐가 차고, 가벼울수록 바닥에서 떠 있다 */
+/** 지갑(또는 카드) 그림. [fill]만큼 지폐가 차고 지갑이 불룩해지며, 가벼울수록 홀쭉하고 바닥에서 떠 있다 */
 @Composable
 private fun WalletArt(type: AccountType, fill: Float, kick: Float, modifier: Modifier) {
     val leather = type.tint()
     val shade = DonColors.Ink
     Canvas(modifier) {
         val cx = size.width / 2
-        val w = min(size.width - 14.dp.toPx(), 104.dp.toPx())
-        val h = 50.dp.toPx()
-        val floor = 82.dp.toPx()
         val f = fill.coerceIn(0f, 1f)
-        val y = floor - h - (1f - f) * 9.dp.toPx() + kick.dp.toPx()
+        val isCard = type == AccountType.CARD
+        // 지갑은 두둑할수록 크고 불룩하다 (카드는 크기가 그대로)
+        val grow = if (isCard) 0.5f else f
+        val w = min(size.width - 14.dp.toPx(), (74f + 34f * grow).dp.toPx())
+        val h = (32f + 26f * grow).dp.toPx()
+        val floor = 82.dp.toPx()
+        val y = floor - h - (1f - f) * 13.dp.toPx() + kick.dp.toPx()
         val x = cx - w / 2
         // 바닥 그림자: 두둑할수록 넓고 진하다
         val sw = w * (0.5f + 0.45f * f)
         drawOval(shade.copy(alpha = 0.06f + 0.14f * f), Offset(cx - sw / 2, floor - 1.dp.toPx()), Size(sw, 6.dp.toPx()))
 
         val sheets = if (f <= 0f) 0 else ceil(f * 5).toInt()
-        val isCard = type == AccountType.CARD
         for (i in 0 until sheets) {
             val off = i - (sheets - 1) / 2f
             val bw = w * 0.66f
-            val bh = 30.dp.toPx()
+            val bh = 26.dp.toPx()
             val bx = cx - bw / 2 + off * 6.dp.toPx()
             val by = y - 9.dp.toPx() - (i % 3) * 3.dp.toPx() - f * 7.dp.toPx()
             rotate(off * 5f, pivot = Offset(bx + bw / 2, by + bh)) {
@@ -381,7 +383,7 @@ private fun WalletArt(type: AccountType, fill: Float, kick: Float, modifier: Mod
             drawRoundRect(Coin, Offset(x + 12.dp.toPx(), y + 13.dp.toPx()), Size(17.dp.toPx(), 12.dp.toPx()), CornerRadius(3.dp.toPx()))
             drawRect(Color.White.copy(alpha = 0.28f), Offset(x + 12.dp.toPx(), y + h - 13.dp.toPx()), Size(w * 0.5f, 4.dp.toPx()))
         } else {
-            drawRoundRect(dark.copy(alpha = 0.35f), Offset(x, y), Size(w, 17.dp.toPx()), radius)
+            drawRoundRect(dark.copy(alpha = 0.35f), Offset(x, y), Size(w, h * 0.34f), radius)
             drawRoundRect(
                 Color.White.copy(alpha = 0.32f),
                 Offset(x + 4.dp.toPx(), y + 4.dp.toPx()),
@@ -389,7 +391,7 @@ private fun WalletArt(type: AccountType, fill: Float, kick: Float, modifier: Mod
                 CornerRadius(7.dp.toPx()),
                 style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))),
             )
-            coin(Offset(x + w - 14.dp.toPx(), y + 18.dp.toPx()), 6.dp.toPx())
+            coin(Offset(x + w - 14.dp.toPx(), y + h * 0.36f), 6.dp.toPx())
         }
     }
 }
