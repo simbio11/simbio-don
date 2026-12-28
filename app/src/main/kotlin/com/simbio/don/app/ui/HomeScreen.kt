@@ -71,6 +71,9 @@ fun HomeScreen(
     onAddFixed: (com.simbio.don.budget.Subscription) -> Unit = {},
     onPlans: () -> Unit = {},
     onCustomize: () -> Unit = {},
+    /** 알림은 읽는데 결제 확인 창이 안 뜰 상태 */
+    popupBlocked: Boolean = false,
+    onPayCheck: () -> Unit = {},
     splits: com.simbio.don.app.data.SplitBook = com.simbio.don.app.data.SplitBook.Empty,
     onSplits: () -> Unit = {},
     onSettleHint: (com.simbio.don.app.data.SplitHint) -> Unit = {},
@@ -161,6 +164,8 @@ fun HomeScreen(
 
         if (!listenerEnabled) {
             Banner("결제 알림 자동 기록이 꺼져 있어요", "알림 접근을 허용하면 결제할 때마다 자동으로 기록돼요.", "켜러 가기", onOpenListenerSettings)
+        } else if (popupBlocked) {
+            Banner("결제해도 확인 창이 안 떠요", "권한 하나만 켜면 결제하자마자 창이 떠요.", "켜기", onPayCheck)
         }
         home.salaryNotice?.let { n -> SalaryNoticeCard(n, home.plan.disposable, onSalary, onDismissSalary) }
         // 월급·이체·송금처럼 애매한 알림: 비서의 짐작을 보고 한 번 눌러 적는다

@@ -170,6 +170,9 @@ private sealed interface Overlay {
     /** 비서: 물어볼 알림·찾은 문제·기억한 알림·AI 점검 */
     data object Assistant : Overlay
 
+    /** 돈 알림 창 점검 (창이 안 뜰 때) */
+    data object PayCheck : Overlay
+
     /** AI 비서와 대화 (두 손가락으로 위로) */
     data object Chat : Overlay
 
@@ -223,6 +226,19 @@ class MainActivity : ComponentActivity() {
 
     private val vm: MainViewModel by viewModels()
     private var listenerEnabled by mutableStateOf(false)
+
+    /** 결제 확인 창이 뜨는 데 필요한 것들 (홈 안내·점검 화면) */
+    private var payStatus by mutableStateOf(com.simbio.don.app.ui.PayStatus())
+
+    private var notifyAskedByButton = false
+    private val notifyPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        refreshPay()
+        // 두 번 거절하면 묻는 창이 더 안 떠서 설정 화면으로 보낸다
+        if (!granted && notifyAskedByButton && android.os.Build.VERSION.SDK_INT >= 33 &&
+            !shouldShowRequestPermissionRationale(android.Manifest.permission.POST_NOTIFICATIONS)
+        ) openNotificationSettings()
+        notifyAskedByButton = false
+    }
 
     /** 앱 잠금: 잠겨 있으면 잠금 화면만 그린다 */
     private var locked by mutableStateOf(false)
@@ -341,6 +357,14 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         listenerEnabled = NotificationManagerCompat.getEnabledListenerPackages(this).contains(packageName)
+        refreshPay()
+        if (listenerEnabled) {
+            // 앱 업데이트 뒤 등 알림 읽기가 조용히 끊겼으면 다시 잇고, 이어진 뒤 상태를 다시 본다
+            com.simbio.don.app.notify.PaymentListenerService.ensureConnected(this)
+            window.decorView.postDelayed({ refreshPay() }, 4_500)
+        }
+        askNotifyOnce()
+        com.simbio.don.app.notify.PayConfirm.showDeferred(applicationContext)
         vm.refreshClock()
         vm.pcOnResume()  // 앱을 열기만 해도 PC로 (켜 둔 때만)
         com.simbio.don.app.ai.NotifJudge.trigger(this, wait = 3_000)  // 남은 돈 알림은 AI가 한 번 더 (켜 둔 때만)
@@ -416,6 +440,44 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openListenerSettings() = startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+
+    private fun refreshPay() {
+        payStatus = com.simbio.don.app.ui.PayStatus.read(this)
+    }
+
+    /**
+     * 확인 창을 쓰는데 알림 권한이 없으면 한 번 묻는다 — 이 권한이 없으면 창을 못 띄울 때 아무 말 없이 끝난다.
+     * (전에는 밤 9시 알림을 켤 때만 물었다)
+     */
+    private fun askNotifyOnce() {
+        if (android.os.Build.VERSION.SDK_INT < 33 || locked) return
+        if (!payStatus.listener || !payStatus.popupOn || DailyReminder.canNotify(this)) return
+        if (com.simbio.don.app.notify.PayConfirm.askedNotify(this)) return
+        com.simbio.don.app.notify.PayConfirm.markAskedNotify(this)
+        notifyPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    private fun allowNotifications() {
+        if (android.os.Build.VERSION.SDK_INT >= 33 && !DailyReminder.canNotify(this)) {
+            notifyAskedByButton = true
+            notifyPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            openNotificationSettings()
+        }
+    }
+
+    private fun openNotificationSettings() {
+        runCatching { startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)) }
+    }
+
+    private fun openOverlaySettings() {
+        val uri = android.net.Uri.parse("package:$packageName")
+        runCatching { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, uri)) }.onFailure { openAppInfo() }
+    }
+
+    private fun openAppInfo() {
+        runCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$packageName"))) }
+    }
 
     private fun openBatterySettings() = startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
 
@@ -765,6 +827,8 @@ class MainActivity : ComponentActivity() {
                         home = home,
                         listenerEnabled = listenerEnabled,
                         onOpenListenerSettings = ::openListenerSettings,
+                        popupBlocked = payStatus.popupBlocked,
+                        onPayCheck = { screens.push(Overlay.PayCheck) },
                         onReview = { screens.push(Overlay.Review) },
                         onSettle = { screens.push(Overlay.Settle) },
                         onSalary = { screens.push(Overlay.Salary) },
@@ -1010,6 +1074,68 @@ class MainActivity : ComponentActivity() {
         return EntryDraft(home.today, 0, if (card != null) "카드값" else "", EntryType.TRANSFER, Category.ETC, "", false, a, b)
     }
 
+    /** 돈 알림 창 점검: 상태·켜기·시험·최근에 읽은 알림 */
+    @Composable
+    private fun PayCheckOverlay(open: (Overlay) -> Unit, onBack: () -> Unit) {
+        val rules by vm.appRules.collectAsStateWithLifecycle()
+        val seen by vm.seenApps.collectAsStateWithLifecycle()
+        var test by remember { mutableStateOf<String?>(null) }
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        // 알림 읽기가 다시 이어지거나 새 알림이 오면 보이게 조금씩 다시 본다
+        var tick by remember { mutableStateOf(0) }
+        LaunchedEffect(Unit) {
+            while (true) {
+                kotlinx.coroutines.delay(2_000)
+                refreshPay()
+                tick++
+            }
+        }
+        val log = remember(tick, payStatus) { com.simbio.don.app.notify.PayLog.list(this) }
+        val watched = rules.filter { it.enabled && appLabel(it.packageName) != null }.map { it.displayName }
+        val ruled = rules.filter { it.enabled }.map { it.packageName }.toSet()
+        val unread = remember(seen, rules) {
+            seen.filter { it.packageName !in ruled }.mapNotNull { a ->
+                val label = appLabel(a.packageName) ?: return@mapNotNull null
+                if (com.simbio.don.notify.DefaultApps.looksLikePayment(a.packageName, label)) a.packageName to label else null
+            }.take(6)
+        }
+        com.simbio.don.app.ui.PayCheckScreen(
+            status = payStatus,
+            watched = watched,
+            unread = unread,
+            log = log,
+            test = test,
+            onBack = onBack,
+            onListener = ::openListenerSettings,
+            onReconnect = {
+                com.simbio.don.app.notify.PaymentListenerService.rebind(this)
+                Toast.makeText(this, "다시 잇는 중이에요", Toast.LENGTH_SHORT).show()
+            },
+            onNotify = ::allowNotifications,
+            onOverlay = ::openOverlaySettings,
+            onAppInfo = ::openAppInfo,
+            onBattery = ::openBatterySettings,
+            onPopupOn = {
+                com.simbio.don.app.notify.PayConfirm.setOn(this, true)
+                refreshPay()
+            },
+            onTest = {
+                scope.launch {
+                    val shown = com.simbio.don.app.notify.PayConfirm.test(this@MainActivity, com.simbio.don.app.data.DonRepository.get(applicationContext))
+                    test = when (shown) {
+                        com.simbio.don.app.notify.PayConfirm.Shown.WINDOW -> "창을 띄웠어요. 화면 아래에 보이면 결제 때도 떠요."
+                        com.simbio.don.app.notify.PayConfirm.Shown.NOTICE, com.simbio.don.app.notify.PayConfirm.Shown.LATER ->
+                            "창은 못 띄우고 알림만 보냈어요. 위의 '화면 위에 창 띄우기'를 켜 주세요."
+                        com.simbio.don.app.notify.PayConfirm.Shown.BLOCKED -> "아무것도 못 띄웠어요. 위의 '알림 보내기'와 '화면 위에 창 띄우기'를 켜 주세요."
+                    }
+                }
+            },
+            onWatch = { pkg ->
+                appLabel(pkg)?.let { vm.saveRule(com.simbio.don.notify.AppRule(pkg, it, enabled = true)) }
+            },
+        )
+    }
+
     @Composable
     private fun SettingsOverlay(home: HomeState, open: (Overlay) -> Unit, onBack: () -> Unit) {
         val settings by vm.settings.collectAsStateWithLifecycle()
@@ -1077,6 +1203,7 @@ class MainActivity : ComponentActivity() {
                 appLabel = ::appLabel,
                 onOpenListenerSettings = ::openListenerSettings,
                 onOpenBatterySettings = ::openBatterySettings,
+                onPayCheck = { open(Overlay.PayCheck) },
                 onSaveBudget = { f, sv, d, now, pd ->
                     vm.updateSettings(f, sv, d, now, pd)
                     Toast.makeText(this, "저장했어요", Toast.LENGTH_SHORT).show()
@@ -1302,6 +1429,7 @@ class MainActivity : ComponentActivity() {
             }
             Overlay.Salary -> SalaryScreen(home, { vm.updateSalary(it) }, close, onBudget = { vm.setMonthBudget(it) })
             Overlay.Settings -> SettingsOverlay(home, open, close)
+            Overlay.PayCheck -> PayCheckOverlay(open, close)
             Overlay.Search -> {
                 val q by vm.searchQuery.collectAsStateWithLifecycle()
                 val results by vm.searchResults.collectAsStateWithLifecycle()

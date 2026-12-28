@@ -143,7 +143,9 @@ object DailyReminder {
     /** 폰을 다시 켜면 알람이 사라지므로 다시 건다 */
     class BootReceiver : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+            if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+            // 앱을 업데이트하면 알림 읽기가 끊긴 채 남는 폰이 있어 다시 잇는다
+            if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED && PaymentListenerService.enabled(context)) PaymentListenerService.rebind(context)
             if (isOn(context)) schedule(context)
             // 자동 백업 알람도 다시 (0.52)
             if (com.simbio.don.app.backup.AutoBackup.config(context).ready) com.simbio.don.app.backup.AutoBackup.schedule(context)

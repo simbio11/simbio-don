@@ -72,6 +72,8 @@ fun SettingsScreen(
     appLabel: (String) -> String?,
     onOpenListenerSettings: () -> Unit,
     onOpenBatterySettings: () -> Unit,
+    /** 돈 알림 창 점검 */
+    onPayCheck: () -> Unit = {},
     onSaveBudget: (List<FixedExpenseEntity>, Long, DayOfWeek, Boolean, Int?) -> Unit,
     onEditRule: (String) -> Unit,
     onBudgets: () -> Unit = {},
@@ -193,6 +195,7 @@ fun SettingsScreen(
                 color = DonColors.InkSoft,
             )
             SubButton(onClick = onOpenListenerSettings, modifier = Modifier.fillMaxWidth()) { Text("알림 접근 설정 열기") }
+            com.simbio.don.app.ui.kit.Button(onClick = onPayCheck, modifier = Modifier.fillMaxWidth()) { Text("창이 안 떠요 · 점검하기") }
             Text("갤럭시는 배터리 최적화 때문에 알림 수신이 끊길 수 있어요. '제한 없음'으로 바꿔 주세요.", fontSize = 13.sp, color = DonColors.InkSoft)
             SubButton(onClick = onOpenBatterySettings, modifier = Modifier.fillMaxWidth()) { Text("배터리 설정 열기") }
         }

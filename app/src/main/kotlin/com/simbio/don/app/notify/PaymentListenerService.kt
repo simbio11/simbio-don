@@ -1,8 +1,14 @@
 package com.simbio.don.app.notify
 
 import android.app.Notification
+import android.content.ComponentName
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Handler
+import android.os.Looper
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import androidx.core.app.NotificationManagerCompat
 import com.simbio.don.app.data.DonRepository
 import com.simbio.don.notify.RawNotification
 import kotlinx.coroutines.CoroutineScope
@@ -53,8 +59,16 @@ class PaymentListenerService : NotificationListenerService() {
      */
     override fun onListenerConnected() {
         super.onListenerConnected()
+        connected = true
         val active = runCatching { activeNotifications }.getOrNull() ?: return
         active.sortedBy { it.postTime }.forEach { runCatching { onNotificationPosted(it) } }
+    }
+
+    /** 폰이 연결을 끊으면 다시 이어 달라고 (안 그러면 앱을 다시 켤 때까지 결제를 못 읽는다) */
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        connected = false
+        runCatching { requestRebind(ComponentName(this, PaymentListenerService::class.java)) }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
@@ -85,8 +99,13 @@ class PaymentListenerService : NotificationListenerService() {
             if (watched == null && pkg !in repo.watchedPackages()) return@launch
             val before = repo.salarySnapshot()
             // 0.54~0.55: 알림으로 새로 생긴 것(지출·수입·이체·환불·비서 질문)은 바로 확인 창
-            PayConfirm.record(applicationContext, repo, postedAt) {
-                repo.handleNotification(RawNotification(pkg, title, text, postedAt))
+            val raw = RawNotification(pkg, title, text, postedAt)
+            val recorded = PayConfirm.record(applicationContext, repo, postedAt) { repo.handleNotification(raw) }
+            // 점검 기록: 어떻게 했는지 (알림 글은 안 적는다)
+            runCatching {
+                val (amount, money) = repo.readMoney(raw)
+                val (result, ok) = PayLog.result(recorded, money, PayConfirm.on(applicationContext))
+                PayLog.add(applicationContext, PayLog.Item(System.currentTimeMillis(), repo.appNameOf(pkg) ?: pkg, amount, result, ok))
             }
             // 결제 알림으로 적힌 기록도 앱을 안 열어도 PC로 (30초 모았다가 — 같은 결제 알림이 여럿 올 때 한 번만)
             com.simbio.don.app.pc.PcAuto.trigger(applicationContext, wait = 30_000)
@@ -110,11 +129,37 @@ class PaymentListenerService : NotificationListenerService() {
     }
 
     override fun onDestroy() {
+        connected = false
         scope.cancel()
         super.onDestroy()
     }
 
     companion object {
+        /** 시스템이 지금 알림을 보내 주고 있는지 (같은 프로세스라 화면에서도 본다) */
+        @Volatile var connected = false
+            private set
+
+        /** 설정에서 알림 접근을 허용했는지 */
+        fun enabled(c: Context): Boolean = NotificationManagerCompat.getEnabledListenerPackages(c).contains(c.packageName)
+
+        /**
+         * 허용했는데 이어져 있지 않으면 다시 잇는다. 앱을 업데이트한 뒤 갤럭시 등에서 알림 읽기가 조용히 끊기는 일이 있어,
+         * 잠깐 기다려 보고 그래도 끊겨 있으면 서비스를 껐다 켜서 시스템이 다시 붙게 한다 (허용은 그대로 남는다).
+         */
+        fun ensureConnected(c: Context, delayMs: Long = 3_000) {
+            val app = c.applicationContext
+            Handler(Looper.getMainLooper()).postDelayed({ if (!connected && enabled(app)) rebind(app) }, delayMs)
+        }
+
+        fun rebind(c: Context) {
+            val cn = ComponentName(c, PaymentListenerService::class.java)
+            runCatching {
+                c.packageManager.setComponentEnabledSetting(cn, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
+                c.packageManager.setComponentEnabledSetting(cn, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
+            }
+            runCatching { NotificationListenerService.requestRebind(cn) }
+        }
+
         fun titleOf(extras: android.os.Bundle): String =
             (extras.getCharSequence(Notification.EXTRA_TITLE) ?: extras.getCharSequence(Notification.EXTRA_TITLE_BIG))?.toString().orEmpty().trim()
 

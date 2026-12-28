@@ -8,6 +8,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.PixelFormat
 import android.os.Bundle
 import android.os.Handler
@@ -46,6 +47,7 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.setViewTreeLifecycleOwner
@@ -116,6 +118,29 @@ object PayConfirm {
     /** 창 하나: 적힌 기록([ask] false) 또는 확인함 항목([ask] true) */
     data class Key(val ask: Boolean, val id: Long)
 
+    /** 창 시험하기: 예시 결제 (적지 않는다) */
+    const val TEST_ID = 999_999_999L
+    val TEST = Key(false, TEST_ID)
+
+    /** 어떻게 알렸는지: 화면 위 창 / 알림 / 잠겨 있어 알림 + 풀면 창 / 권한이 없어 아무것도 못 함 */
+    enum class Shown { WINDOW, NOTICE, LATER, BLOCKED }
+
+    /** 알림 하나를 적은 결과 (점검 기록용) */
+    data class Recorded(val shown: List<Shown>, val added: Boolean)
+
+    /** 잠겨 있어 미룬 창은 이 시간 안에 풀면 띄운다 */
+    private const val LATER_MS = 2 * 60 * 60 * 1000L
+    private val later = LinkedHashMap<Key, Long>()
+    private var unlock: BroadcastReceiver? = null
+
+    /** 알림 권한을 앱이 한 번 물어봤는지 */
+    fun askedNotify(c: Context): Boolean = prefs(c).getBoolean("asked_notify", false)
+
+    fun markAskedNotify(c: Context) = prefs(c).edit().putBoolean("asked_notify", true).apply()
+
+    /** 알림을 보낼 수 있는지 (권한 + 앱 알림이 안 꺼져 있음) */
+    fun canNotify(c: Context): Boolean = DailyReminder.canNotify(c) && NotificationManagerCompat.from(c).areNotificationsEnabled()
+
     /** 창이 닫혀도 저장은 끝까지 */
     internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -174,20 +199,23 @@ object PayConfirm {
     )
 
     /** [handle]로 알림([at] 시각)을 적고, 새로 생긴 것을 확인 창에 띄운다. 띄우다 실패해도 적는 일은 그대로 */
-    suspend fun record(c: Context, repo: DonRepository, at: LocalDateTime, handle: suspend () -> Unit) {
+    suspend fun record(c: Context, repo: DonRepository, at: LocalDateTime, handle: suspend () -> Unit): Recorded =
         tracking.withLock {
             val was = runCatching { before(repo, at.toLocalDate()) }.getOrNull()
             handle()
-            if (was != null) runCatching { onRecorded(c.applicationContext, repo, was, at) }
+            if (was == null) return@withLock Recorded(emptyList(), false)
+            val added = runCatching { repo.lastEntryId() > was.lastId || repo.reviewsNow().any { it.id !in was.reviews } }.getOrDefault(false)
+            val shown = mutableListOf<Shown>()
+            runCatching { onRecorded(c.applicationContext, repo, was, at, shown) }
+            Recorded(shown, added)
         }
-    }
 
     /**
      * 알림 하나를 적은 뒤 띄울 것: 새로 적힌 기록(할부는 첫 달 한 번만), 자동 기록(고정 지출·반복 수입)이 알림으로 확인된 것,
      * 다른 쪽 알림이 와서 뜻이 바뀐 기록(지출 → 이체), 새 질문·확인함 항목(다른 쪽 알림이 합쳐진 질문 포함).
      * 다른 앱의 같은 결제가 합쳐진 것은 이미 띄운 것이라 다시 안 띄운다.
      */
-    suspend fun onRecorded(c: Context, repo: DonRepository, was: Before, at: LocalDateTime): List<Key> {
+    suspend fun onRecorded(c: Context, repo: DonRepository, was: Before, at: LocalDateTime, shown: MutableList<Shown>? = null): List<Key> {
         val app = c.applicationContext
         val atSec = at.atZone(ZoneId.systemDefault()).toEpochSecond()
         val near = repo.entriesNear(at.toLocalDate())
@@ -213,14 +241,19 @@ object PayConfirm {
         }.filter { !only || unsure(it) }.distinctBy { e -> e.installmentId?.let { -it } ?: e.id }.sortedBy { it.id }
         val asks = reviews.filter { q -> was.reviews[q.id].let { it == null || it.rawText != q.rawText } }
         val keys = fresh.map { Key(false, it.id) } + asks.map { Key(true, it.id) }
-        keys.forEach { present(app, repo, it) }
+        keys.forEach { k -> present(app, repo, k).let { shown?.add(it) } }
         return keys
     }
 
-    /** 지금 화면 위에, 못 띄우면 알림으로 */
-    suspend fun present(c: Context, repo: DonRepository, k: Key) {
-        if (canPopNow(c) && onMain { PayOverlay.show(c, k) }) return
-        postNotification(c, repo, k)
+    /** 지금 화면 위에, 못 띄우면 알림으로. 화면 위 창을 허용했는데 잠겨 있으면 풀 때 창도 */
+    suspend fun present(c: Context, repo: DonRepository, k: Key): Shown {
+        if (canPopNow(c) && onMain { PayOverlay.show(c, k) }) return Shown.WINDOW
+        val posted = postNotification(c, repo, k)
+        if (PayOverlay.allowed(c) && !canPopNow(c)) {
+            deferUntilUnlock(c, k)
+            return Shown.LATER
+        }
+        return if (posted) Shown.NOTICE else Shown.BLOCKED
     }
 
     /** 화면이 켜져 있고 잠겨 있지 않을 때만 바로 띄운다 (잠금 화면 아래에 숨어 못 보고 닫히지 않게) */
@@ -230,6 +263,43 @@ object PayConfirm {
         val locked = c.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked ?: false
         return interactive && !locked
     }
+
+    /** 잠금이 풀리면(또는 잠금 없이 화면이 켜지면) 띄울 것. 알림 읽기 서비스가 앱을 살려 둔다 */
+    private fun deferUntilUnlock(c: Context, k: Key) {
+        synchronized(later) {
+            later[k] = System.currentTimeMillis()
+            while (later.size > 5) later.remove(later.keys.first())
+        }
+        synchronized(this) {
+            if (unlock != null) return
+            val r = object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) = showDeferred(context.applicationContext)
+            }
+            val filter = IntentFilter(Intent.ACTION_USER_PRESENT).apply { addAction(Intent.ACTION_SCREEN_ON) }
+            ContextCompat.registerReceiver(c.applicationContext, r, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+            unlock = r
+        }
+    }
+
+    /** 미뤄 둔 창 띄우기 (메인 스레드). 아직 잠겨 있으면 그대로 둔다 */
+    fun showDeferred(c: Context) {
+        if (!canPopNow(c)) return
+        val now = System.currentTimeMillis()
+        val keys = synchronized(later) { later.filterValues { now - it < LATER_MS }.keys.toList().also { later.clear() } }
+        keys.forEach { k -> if (PayOverlay.show(c, k)) NotificationManagerCompat.from(c).cancel(notificationId(k)) }
+    }
+
+    /** 미뤄 둔 것 비우기 (시험용) */
+    fun resetDeferred(c: Context) {
+        synchronized(later) { later.clear() }
+        synchronized(this) {
+            unlock?.let { r -> runCatching { c.applicationContext.unregisterReceiver(r) } }
+            unlock = null
+        }
+    }
+
+    /** 설정의 "창 시험하기": 예시 결제 창을 지금 띄운다 (적지 않는다) */
+    suspend fun test(c: Context, repo: DonRepository): Shown = present(c.applicationContext, repo, TEST)
 
     private suspend fun <T> onMain(block: () -> T): T =
         if (Looper.myLooper() == Looper.getMainLooper()) block() else withContext(Dispatchers.Main) { block() }
@@ -247,6 +317,16 @@ object PayConfirm {
 
     /** 창에 보일 것. 그 사이 다른 기록에 합쳐졌거나 이미 답했으면 null */
     suspend fun load(repo: DonRepository, k: Key, today: LocalDate = LocalDate.now()): View? {
+        if (k == TEST) {
+            val accounts = repo.accountsNow()
+            val sample = EntryEntity(
+                id = TEST_ID, epochDay = today.toEpochDay(), amount = 4_500, label = "창 시험 (적지 않아요)", type = EntryType.SPEND.name,
+                source = EntrySource.NOTIFICATION.name, category = Category.CAFE.name,
+                accountId = accounts.firstOrNull { !it.hidden }?.id,
+                minuteOfDay = LocalDateTime.now().let { it.hour * 60 + it.minute },
+            )
+            return View.Entry(sample, "Midas", accounts, repo.frequentCategories(today))
+        }
         if (k.ask) {
             val q = repo.reviewsNow().firstOrNull { it.id == k.id } ?: return null
             return View.Ask(q, repo.appNameOf(q.packageName), repo.accountsNow())
@@ -262,6 +342,7 @@ object PayConfirm {
      * 통장·분류를 바꿨으면 기록 고치기와 같은 길로 배우고(끝자리·앱·가게 → 통장, 가게 → 분류), 짐작한 통장을 맞다고 하면 확실하게 둔다.
      */
     suspend fun save(c: Context, repo: DonRepository, shown: EntryEntity, accountId: Long?, toAccountId: Long?, category: String): EntryEntity? {
+        if (shown.id == TEST_ID) return null
         val now = repo.entryNow(shown.id) ?: return null
         // 그 사이 이체 등으로 바뀌었으면 손대지 않는다
         if (now.type != shown.type) return now
@@ -327,6 +408,10 @@ object PayConfirm {
             val g = AskGuess.decode(item.guess) ?: return
             answer(c, repo, item, g, remember = true)
         } else {
+            if (k == TEST) {
+                cancel(c, k)
+                return
+            }
             val e = repo.entryNow(k.id) ?: return
             save(c, repo, e, e.accountId, e.toAccountId, e.category)
         }
@@ -374,23 +459,25 @@ object PayConfirm {
         return title to body
     }
 
-    suspend fun postNotification(c: Context, repo: DonRepository, k: Key) {
+    /** 확인 알림. 보냈으면 true (권한이 없으면 false) */
+    suspend fun postNotification(c: Context, repo: DonRepository, k: Key): Boolean {
+        if (k == TEST) return post(c, k, "4,500원 · 창 시험", "알림은 잘 와요. 눌러서 창도 확인해 보세요", okButton = false)
         val names = repo.accountsNow().associate { it.id to it.name }
-        if (k.ask) {
-            val q = repo.reviewsNow().firstOrNull { it.id == k.id } ?: return
+        return if (k.ask) {
+            val q = repo.reviewsNow().firstOrNull { it.id == k.id } ?: return false
             val (title, body) = askMessage(q, names)
             post(c, k, title, body, okButton = q.reason == ReviewReason.ASK.name && AskGuess.decode(q.guess) != null)
         } else {
-            val e = repo.entryNow(k.id) ?: return
+            val e = repo.entryNow(k.id) ?: return false
             val (title, body) = message(e, names, repo.appNameOf(e.packageName))
             post(c, k, title, body, okButton = true)
         }
     }
 
     @SuppressLint("MissingPermission")
-    private fun post(c: Context, k: Key, title: String, body: String, okButton: Boolean) {
-        if (!DailyReminder.canNotify(c)) return
-        val nm = c.getSystemService(NotificationManager::class.java) ?: return
+    private fun post(c: Context, k: Key, title: String, body: String, okButton: Boolean): Boolean {
+        if (!canNotify(c)) return false
+        val nm = c.getSystemService(NotificationManager::class.java) ?: return false
         nm.createNotificationChannel(NotificationChannel(CHANNEL, c.getString(R.string.pay_confirm_channel), NotificationManager.IMPORTANCE_HIGH))
         val nid = notificationId(k)
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
@@ -426,9 +513,13 @@ object PayConfirm {
             b.addAction(0, "맞아요", ok)
         }
         NotificationManagerCompat.from(c).notify(nid, b.build())
+        return true
     }
 
-    fun cancel(c: Context, k: Key) = NotificationManagerCompat.from(c).cancel(notificationId(k))
+    fun cancel(c: Context, k: Key) {
+        synchronized(later) { later.remove(k) }
+        NotificationManagerCompat.from(c).cancel(notificationId(k))
+    }
 }
 
 /**

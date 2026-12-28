@@ -1903,6 +1903,16 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
     suspend fun entriesNear(day: LocalDate): List<EntryEntity> =
         dao.entriesBetweenNow(day.toEpochDay() - 60, day.toEpochDay() + 2)
 
+    /** 점검 기록용: 알림을 돈으로 읽었는지와 금액 */
+    suspend fun readMoney(n: RawNotification): Pair<Long?, Boolean> {
+        val p = when (val r = NotificationParser.parse(n, dao.appRulesNow().map { it.toRule() }, fxRateMap())) {
+            is ParseResult.Payment -> r.payment
+            is ParseResult.Unclassified -> r.payment
+            else -> return null to false
+        }
+        return p.amount to !com.simbio.don.notify.MoneyMoves.isNotMoney(p.rawText)
+    }
+
     /** 확인함의 모든 항목 (비서 질문 포함) */
     suspend fun reviewsNow(): List<ReviewItemEntity> = dao.reviewItemsNow()
 
