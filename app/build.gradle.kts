@@ -115,6 +115,8 @@ dependencies {
 
 // ./gradlew :app:testDebugUnitTest -Pscreenshots → app/build/screenshots/*.png
 tasks.withType<Test>().configureEach {
+    // 실패한 테스트는 까닭까지 CI 로그에
+    testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
     if (project.hasProperty("screenshots")) {
         systemProperty("screenshotDir", layout.buildDirectory.dir("screenshots").get().asFile.path)
         outputs.upToDateWhen { false }

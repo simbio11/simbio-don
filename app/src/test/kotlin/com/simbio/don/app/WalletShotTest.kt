@@ -6,9 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -49,7 +47,6 @@ import java.time.LocalDate
 class WalletShotTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private var scene by mutableIntStateOf(0)
     private val today = LocalDate.of(2026, 10, 27)
 
     private val salary = AccountEntity(id = 1, name = "월급 통장", type = AccountType.BANK.name, opening = 0, sortOrder = 0, packageName = "com.kebhana.hanapush", tails = "u8507")
@@ -91,48 +88,59 @@ class WalletShotTest {
         File(dir).apply { mkdirs() }.resolve("$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    private fun show(content: @Composable () -> Unit) = rule.setContent {
+        DonTheme { Box(Modifier.fillMaxSize().background(DonColors.Bg)) { content() } }
+    }
+
     @Test
-    fun `점검 화면과 통장 지갑 그림`() {
-        rule.setContent {
-            DonTheme {
-                Box(Modifier.fillMaxSize().background(DonColors.Bg)) {
-                    when (scene) {
-                        0 -> PayCheckScreen(
-                            status = PayStatus(listener = true, connected = true, notify = false, overlay = false, battery = false),
-                            watched = listOf("토스", "신한은행", "신한 SOL페이"),
-                            unread = listOf("com.samsung.android.spay" to "삼성 월렛"),
-                            log = listOf(
-                                PayLog.Item(1_793_000_000_000, "신한 SOL페이", 6_500, "적었지만 알림 권한이 없어 아무것도 못 띄웠어요", false),
-                                PayLog.Item(1_792_990_000_000, "토스", null, "돈 알림이 아니라고 봤어요", false),
-                            ),
-                            test = null,
-                            onBack = {}, onListener = {}, onReconnect = {}, onNotify = {}, onOverlay = {}, onAppInfo = {}, onBattery = {},
-                            onPopupOn = {}, onTest = {}, onWatch = {},
-                        )
-                        1 -> AssetsScreen(
-                            balances = listOf(AccountBalance(salary, 2_100_000), AccountBalance(living, 431_500), AccountBalance(card, -18_500), AccountBalance(saving, 1_300_000)),
-                            onOpen = {}, onAdd = {}, onTransfer = {}, month = entries, appNames = apps,
-                        )
-                        2 -> AccountDetailScreen(
-                            balance = AccountBalance(living, 431_500),
-                            entries = entries.filter { it.accountId == 2L || it.toAccountId == 2L },
-                            accountNames = names,
-                            onEdit = {}, onTransfer = {}, onOpen = {}, onBack = {}, today = today, appNames = apps,
-                        )
-                        else -> AccountEditScreen(existing = living, rules = rules, onSave = { _, _ -> }, onDelete = null, onBack = {}, current = 431_500)
-                    }
-                }
-            }
+    fun `점검 화면 그림`() {
+        show {
+            PayCheckScreen(
+                status = PayStatus(listener = true, connected = true, notify = false, overlay = false, battery = false),
+                watched = listOf("토스", "신한은행", "신한 SOL페이"),
+                unread = listOf("com.samsung.android.spay" to "삼성 월렛"),
+                log = listOf(
+                    PayLog.Item(1_793_000_000_000, "신한 SOL페이", 6_500, "적었지만 알림 권한이 없어 아무것도 못 띄웠어요", false),
+                    PayLog.Item(1_792_990_000_000, "토스", null, "돈 알림이 아니라고 봤어요", false),
+                ),
+                test = null,
+                onBack = {}, onListener = {}, onReconnect = {}, onNotify = {}, onOverlay = {}, onAppInfo = {}, onBattery = {},
+                onPopupOn = {}, onTest = {}, onWatch = {},
+            )
         }
         rule.onNodeWithText("돈 알림 창 점검").assertExists()
         shot("w1_pay_check")
-        scene = 1
+    }
+
+    @Test
+    fun `통장 목록 그림`() {
+        show {
+            AssetsScreen(
+                balances = listOf(AccountBalance(salary, 2_100_000), AccountBalance(living, 431_500), AccountBalance(card, -18_500), AccountBalance(saving, 1_300_000)),
+                onOpen = {}, onAdd = {}, onTransfer = {}, month = entries, appNames = apps,
+            )
+        }
         rule.onNodeWithText("이번 달 통장끼리 옮긴 돈").assertExists()
         shot("w2_wallets")
-        scene = 2
+    }
+
+    @Test
+    fun `통장 화면 그림`() {
+        show {
+            AccountDetailScreen(
+                balance = AccountBalance(living, 431_500),
+                entries = entries.filter { it.accountId == 2L || it.toAccountId == 2L },
+                accountNames = names,
+                onEdit = {}, onTransfer = {}, onOpen = {}, onBack = {}, today = today, appNames = apps,
+            )
+        }
         rule.onNodeWithText("다른 통장에서").assertExists()
         shot("w3_wallet_detail")
-        scene = 3
+    }
+
+    @Test
+    fun `통장 알림 등록 칸 그림`() {
+        show { AccountEditScreen(existing = living, rules = rules, onSave = { _, _ -> }, onDelete = null, onBack = {}, current = 431_500) }
         rule.onNodeWithText("이 통장으로 오는 알림").performScrollTo().assertExists()
         shot("w4_wallet_alert_source")
     }
