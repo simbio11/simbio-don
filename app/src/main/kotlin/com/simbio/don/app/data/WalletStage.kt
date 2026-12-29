@@ -64,6 +64,17 @@ object WalletStage {
     fun peak(now: Map<Long, Long>, playing: List<StageMove>, checked: Map<Long, Long>): Long =
         (0..playing.size).maxOf { k -> during(now, playing, k, k, checked).values.maxOfOrNull { kotlin.math.abs(it) } ?: 0L }
 
+    /**
+     * 확인 창: 적힌 기록 [stored]를 창에서 고른 대로 [chosen]으로 바꾸면 [b] 지갑이 (앞 잔액 → 뒤 잔액).
+     * [counted]는 [stored]가 이미 b의 잔액에 들어 있다는 뜻 (시험 창의 예시는 안 들어 있다)
+     */
+    fun beforeAfter(b: AccountBalance, stored: EntryEntity, chosen: EntryEntity, counted: Boolean): Pair<Long, Long> {
+        val checked = b.checkedAt?.toEpochDay()
+        fun change(e: EntryEntity) = if (checked != null && e.epochDay <= checked) 0 else AccountBalances.change(e, b.account.id)
+        val before = b.balance - if (counted) change(stored) else 0
+        return before to before + change(chosen)
+    }
+
     /** 두둑한 정도 0..1. 가장 많은 지갑([scale]) 기준이고, 제곱근이라 적은 돈도 보인다 */
     fun fill(amount: Long, scale: Long): Float =
         if (amount <= 0 || scale <= 0) 0f else sqrt(amount.toDouble() / scale).toFloat().coerceIn(0.12f, 1f)

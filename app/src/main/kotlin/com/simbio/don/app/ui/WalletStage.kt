@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
@@ -231,13 +232,17 @@ fun WalletStageCard(
                     val src = active.from?.let(::mouth) ?: top
                     val dst = active.to?.let(::mouth) ?: bottom
                     Canvas(Modifier.matchParentSize()) {
-                        flying(
-                            active,
-                            flight.value,
-                            Offset(src.first.toPx(), src.second.toPx()),
-                            Offset(dst.first.toPx(), dst.second.toPx()),
-                            debt = active.from != null && active.from in cards,
-                        )
+                        val a = Offset(src.first.toPx(), src.second.toPx())
+                        val b = Offset(dst.first.toPx(), dst.second.toPx())
+                        val control = when {
+                            // 바깥에서 떨어져 들어온다
+                            active.from == null -> Offset(b.x, a.y)
+                            // 튀어올랐다가 아래로 빠진다
+                            active.to == null -> Offset((a.x + b.x) / 2, a.y - 70.dp.toPx())
+                            // 지갑에서 지갑으로 크게 넘어간다
+                            else -> Offset((a.x + b.x) / 2, min(a.y, b.y) - 64.dp.toPx())
+                        }
+                        flying(active.amount, flight.value, a, control, b, debt = active.from != null && active.from in cards)
                     }
                     // 지갑 위로 떠오르는 금액
                     val p = flight.value
@@ -267,7 +272,7 @@ fun WalletStageCard(
     }
 }
 
-private suspend fun bump(a: Animatable<Float, AnimationVector1D>, by: Float) {
+internal suspend fun bump(a: Animatable<Float, AnimationVector1D>, by: Float) {
     a.animateTo(by, tween(110, easing = FastOutSlowInEasing))
     a.animateTo(0f, spring(dampingRatio = 0.35f, stiffness = 320f))
 }
@@ -337,62 +342,72 @@ private fun WalletCell(
     }
 }
 
-/** 지갑(또는 카드) 그림. [fill]만큼 지폐가 차고 지갑이 불룩해지며, 가벼울수록 홀쭉하고 바닥에서 떠 있다 */
+/**
+ * 지갑(또는 카드) 그림. [fill]만큼 지폐가 차고 지갑이 불룩해지며, 가벼울수록 홀쭉하고 바닥에서 떠 있다.
+ * 높이 88dp에 맞춘 그림이라 작게 쓸 때는 [zoom]을 높이에 맞춘다
+ */
 @Composable
-private fun WalletArt(type: AccountType, fill: Float, kick: Float, modifier: Modifier) {
+internal fun WalletArt(type: AccountType, fill: Float, kick: Float, modifier: Modifier, zoom: Float = 1f) {
     val leather = type.tint()
     val shade = DonColors.Ink
     Canvas(modifier) {
-        val cx = size.width / 2
-        val f = fill.coerceIn(0f, 1f)
-        val isCard = type == AccountType.CARD
-        // 지갑은 두둑할수록 크고 불룩하다 (카드는 크기가 그대로)
-        val grow = if (isCard) 0.5f else f
-        val w = min(size.width - 14.dp.toPx(), (74f + 34f * grow).dp.toPx())
-        val h = (32f + 26f * grow).dp.toPx()
-        val floor = 82.dp.toPx()
-        val y = floor - h - (1f - f) * 13.dp.toPx() + kick.dp.toPx()
-        val x = cx - w / 2
-        // 바닥 그림자: 두둑할수록 넓고 진하다
-        val sw = w * (0.5f + 0.45f * f)
-        drawOval(shade.copy(alpha = 0.06f + 0.14f * f), Offset(cx - sw / 2, floor - 1.dp.toPx()), Size(sw, 6.dp.toPx()))
+        val room = size.width / zoom
+        scale(zoom, zoom, pivot = Offset(size.width / 2, 0f)) {
+            wallet(type, fill, kick, leather, shade, room)
+        }
+    }
+}
 
-        val sheets = if (f <= 0f) 0 else ceil(f * 5).toInt()
-        for (i in 0 until sheets) {
-            val off = i - (sheets - 1) / 2f
-            val bw = w * 0.66f
-            val bh = 26.dp.toPx()
-            val bx = cx - bw / 2 + off * 6.dp.toPx()
-            val by = y - 9.dp.toPx() - (i % 3) * 3.dp.toPx() - f * 7.dp.toPx()
-            rotate(off * 5f, pivot = Offset(bx + bw / 2, by + bh)) {
-                // 카드는 갚을 돈 청구서, 지갑은 지폐
-                bill(Offset(bx, by), Size(bw, bh), if (isCard) Slip else Paper, if (isCard) SlipEdge else PaperEdge)
-            }
-        }
+private fun DrawScope.wallet(type: AccountType, fill: Float, kick: Float, leather: Color, shade: Color, room: Float) {
+    val cx = size.width / 2
+    val f = fill.coerceIn(0f, 1f)
+    val isCard = type == AccountType.CARD
+    // 지갑은 두둑할수록 크고 불룩하다 (카드는 크기가 그대로)
+    val grow = if (isCard) 0.5f else f
+    val w = min(room - 14.dp.toPx(), (74f + 34f * grow).dp.toPx())
+    val h = (32f + 26f * grow).dp.toPx()
+    val floor = 82.dp.toPx()
+    val y = floor - h - (1f - f) * 13.dp.toPx() + kick.dp.toPx()
+    val x = cx - w / 2
+    // 바닥 그림자: 두둑할수록 넓고 진하다
+    val sw = w * (0.5f + 0.45f * f)
+    drawOval(shade.copy(alpha = 0.06f + 0.14f * f), Offset(cx - sw / 2, floor - 1.dp.toPx()), Size(sw, 6.dp.toPx()))
 
-        val dark = lerp(leather, Color.Black, 0.3f)
-        val radius = CornerRadius(10.dp.toPx())
-        // 두께: 두둑할수록 겹이 늘어난다
-        val layers = if (isCard) 0 else (f * 3.4f).toInt()
-        for (k in layers downTo 1) {
-            drawRoundRect(dark, Offset(x + k * 2.dp.toPx(), y + k * 1.5f.dp.toPx()), Size(w, h), radius)
+    val sheets = if (f <= 0f) 0 else ceil(f * 5).toInt()
+    for (i in 0 until sheets) {
+        val off = i - (sheets - 1) / 2f
+        val bw = w * 0.66f
+        val bh = 26.dp.toPx()
+        val bx = cx - bw / 2 + off * 6.dp.toPx()
+        val by = y - 9.dp.toPx() - (i % 3) * 3.dp.toPx() - f * 7.dp.toPx()
+        rotate(off * 5f, pivot = Offset(bx + bw / 2, by + bh)) {
+            // 카드는 갚을 돈 청구서, 지갑은 지폐
+            bill(Offset(bx, by), Size(bw, bh), if (isCard) Slip else Paper, if (isCard) SlipEdge else PaperEdge)
         }
-        val empty = !isCard && f <= 0f
-        drawRoundRect(leather, Offset(x, y), Size(w, h), radius, alpha = if (empty) 0.45f else 1f)
-        if (isCard) {
-            drawRoundRect(Coin, Offset(x + 12.dp.toPx(), y + 13.dp.toPx()), Size(17.dp.toPx(), 12.dp.toPx()), CornerRadius(3.dp.toPx()))
-            drawRect(Color.White.copy(alpha = 0.28f), Offset(x + 12.dp.toPx(), y + h - 13.dp.toPx()), Size(w * 0.5f, 4.dp.toPx()))
-        } else {
-            drawRoundRect(dark.copy(alpha = 0.35f), Offset(x, y), Size(w, h * 0.34f), radius)
-            drawRoundRect(
-                Color.White.copy(alpha = 0.32f),
-                Offset(x + 4.dp.toPx(), y + 4.dp.toPx()),
-                Size(w - 8.dp.toPx(), h - 8.dp.toPx()),
-                CornerRadius(7.dp.toPx()),
-                style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))),
-            )
-            coin(Offset(x + w - 14.dp.toPx(), y + h * 0.36f), 6.dp.toPx())
-        }
+    }
+
+    val dark = lerp(leather, Color.Black, 0.3f)
+    val radius = CornerRadius(10.dp.toPx())
+    // 두께: 두둑할수록 겹이 늘어난다
+    val layers = if (isCard) 0 else (f * 3.4f).toInt()
+    for (k in layers downTo 1) {
+        drawRoundRect(dark, Offset(x + k * 2.dp.toPx(), y + k * 1.5f.dp.toPx()), Size(w, h), radius)
+    }
+    val empty = !isCard && f <= 0f
+    drawRoundRect(leather, Offset(x, y), Size(w, h), radius, alpha = if (empty) 0.45f else 1f)
+    if (isCard) {
+        drawRoundRect(Coin, Offset(x + 12.dp.toPx(), y + 13.dp.toPx()), Size(17.dp.toPx(), 12.dp.toPx()), CornerRadius(3.dp.toPx()))
+        drawRect(Color.White.copy(alpha = 0.28f), Offset(x + 12.dp.toPx(), y + h - 13.dp.toPx()), Size(w * 0.5f, 4.dp.toPx()))
+    } else {
+        drawRoundRect(dark.copy(alpha = 0.35f), Offset(x, y), Size(w, h * 0.34f), radius)
+        drawRoundRect(
+            Color.White.copy(alpha = 0.32f),
+            Offset(x + 4.dp.toPx(), y + 4.dp.toPx()),
+            Size(w - 8.dp.toPx(), h - 8.dp.toPx()),
+            CornerRadius(7.dp.toPx()),
+            style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))),
+        )
+        coin(Offset(x + w - 14.dp.toPx(), y + h * 0.36f), 6.dp.toPx())
     }
 }
 
@@ -408,17 +423,9 @@ private fun DrawScope.coin(center: Offset, r: Float) {
     drawCircle(CoinEdge.copy(alpha = 0.55f), r * 0.45f, center, style = Stroke(1.dp.toPx()))
 }
 
-/** 날아가는 동전·지폐. [p]는 0(떠남) → 1(닿음). 카드로 결제하면 빨간 청구서가 나간다 */
-private fun DrawScope.flying(m: StageMove, p: Float, src: Offset, dst: Offset, debt: Boolean) {
-    val control = when {
-        // 바깥에서 떨어져 들어온다
-        m.from == null -> Offset(dst.x, src.y)
-        // 튀어올랐다가 아래로 빠진다
-        m.to == null -> Offset((src.x + dst.x) / 2, src.y - 70.dp.toPx())
-        // 지갑에서 지갑으로 크게 넘어간다
-        else -> Offset((src.x + dst.x) / 2, min(src.y, dst.y) - 64.dp.toPx())
-    }
-    val n = WalletStage.coins(m.amount)
+/** 날아가는 동전·지폐 ([control]로 휜다). [p]는 0(떠남) → 1(닿음). [debt]면 카드 청구서 */
+internal fun DrawScope.flying(amount: Long, p: Float, src: Offset, control: Offset, dst: Offset, debt: Boolean) {
+    val n = WalletStage.coins(amount)
     for (i in 0 until n) {
         val t = (p - 0.45f * i / n) / 0.55f
         if (t <= 0f || t >= 1f) continue
@@ -428,7 +435,7 @@ private fun DrawScope.flying(m: StageMove, p: Float, src: Offset, dst: Offset, d
             (1 - e) * (1 - e) * src.x + 2 * (1 - e) * e * control.x + e * e * dst.x + spread,
             (1 - e) * (1 - e) * src.y + 2 * (1 - e) * e * control.y + e * e * dst.y,
         )
-        val isBill = debt || (m.amount >= 50_000 && i % 2 == 0)
+        val isBill = debt || (amount >= 50_000 && i % 2 == 0)
         if (isBill) {
             val s = Size(20.dp.toPx(), 11.dp.toPx())
             rotate(sin(i * 1.7f + t * 6f) * 35f, pivot = at) {

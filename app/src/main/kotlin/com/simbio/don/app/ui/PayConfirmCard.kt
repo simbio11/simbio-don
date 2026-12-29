@@ -44,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.simbio.don.app.data.AccountBalance
 import com.simbio.don.app.data.AccountEntity
 import com.simbio.don.app.data.AccountType
 import com.simbio.don.app.data.AskGuess
@@ -53,6 +54,7 @@ import com.simbio.don.app.data.EntryEntity
 import com.simbio.don.app.data.ReviewItemEntity
 import com.simbio.don.app.data.ReviewResolution
 import com.simbio.don.app.data.enumOr
+import com.simbio.don.app.lock.AppLock
 import com.simbio.don.app.notify.DailyReminder
 import com.simbio.don.app.notify.PayConfirm
 import com.simbio.don.app.notify.PayOverlay
@@ -138,6 +140,10 @@ fun PayConfirmCard(
     onDetail: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    /** 지금 잔액. 있으면 지갑에서 돈이 오가는 모습으로 보인다 */
+    balances: List<AccountBalance> = emptyList(),
+    /** 앱 잠금을 켰으면 창에 잔액을 안 보인다 */
+    hideBalance: Boolean = false,
 ) {
     var accountId by remember(entry.id) { mutableStateOf(entry.accountId) }
     var toAccountId by remember(entry.id) { mutableStateOf(entry.toAccountId) }
@@ -165,8 +171,12 @@ fun PayConfirmCard(
     val time = entry.minuteOfDay?.let { " %02d:%02d".format(it / 60, it % 60) }.orEmpty()
     PopupCard(modifier) {
         PopupHeader(title, "${app ?: "알림"}$time", waiting, onClose)
+        // 잔액을 알면 지갑에서 돈이 오가는 띠를 아래에 (분류 그림은 띠의 '쓴 곳'에)
+        val flow = balances.isNotEmpty() && choices.isNotEmpty()
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (move) {
+            if (flow) {
+                Unit
+            } else if (move) {
                 Box(Modifier.size(40.dp).clip(CircleShape).background(DonColors.SurfaceAlt), contentAlignment = Alignment.Center) {
                     Icon(UiIcon.WALLET, 22.dp, DonColors.InkSoft)
                 }
@@ -188,6 +198,7 @@ fun PayConfirmCard(
             }
             Text("$sign${won(entry.amount)}", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = if (income || refund) DonColors.Good else DonColors.Ink)
         }
+        if (flow) PayFlow(entry, entry.copy(accountId = accountId, toAccountId = toAccountId, category = category.name), balances, hideBalance)
 
         if (choices.isEmpty()) {
             Text("자산 탭에서 통장·카드를 등록하면 여기서 고를 수 있어요", fontSize = 12.sp, color = DonColors.InkMuted)
@@ -339,6 +350,8 @@ fun PayConfirmHost(
             onDetail = { onDetail(v.entry) },
             onClose = onDone,
             modifier = modifier,
+            balances = v.balances,
+            hideBalance = AppLock.isOn(ctx),
         )
         is PayConfirm.View.Ask -> PayAskCard(
             v.item, v.app, v.accounts, waiting,
@@ -385,5 +398,5 @@ fun PayConfirmSection() {
             runCatching { ask.launch(intent) }.onFailure { runCatching { ask.launch(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)) } }
         }) { Text("다른 앱 위에 표시 허용") }
     }
-    Text("창에는 방금 온 알림의 돈만 보여요 (앱 잠금을 켜 둬도). 고른 통장·분류는 다음 같은 알림에 배워요.", fontSize = 11.sp, color = DonColors.InkMuted)
+    Text("창에는 방금 온 알림의 돈과 그 통장 잔액이 보여요. 앱 잠금을 켜면 잔액은 가려요. 고른 통장·분류는 다음 같은 알림에 배워요.", fontSize = 11.sp, color = DonColors.InkMuted)
 }

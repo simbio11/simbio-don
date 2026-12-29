@@ -34,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.test.core.app.ApplicationProvider
+import com.simbio.don.app.data.AccountBalance
 import com.simbio.don.app.data.AccountEntity
 import com.simbio.don.app.data.AccountType
 import com.simbio.don.app.data.AskGuess
@@ -76,6 +77,9 @@ class PayConfirmShotTest {
         AccountEntity(id = 3, name = "현대카드", type = AccountType.CARD.name, opening = 0, sortOrder = 2),
         AccountEntity(id = 4, name = "현금", type = AccountType.CASH.name, opening = 0, sortOrder = 3),
     )
+    private val balances = listOf(
+        AccountBalance(accounts[0], 531_500), AccountBalance(accounts[1], -18_500), AccountBalance(accounts[2], -240_000), AccountBalance(accounts[3], 42_000),
+    )
     private val frequent = listOf(Category.CAFE, Category.FOOD, Category.DELIVERY, Category.LIVING)
 
     private fun entry(id: Long, label: String, amount: Long, account: Long?, guess: Boolean, category: Category, nameUnknown: Boolean = false) =
@@ -106,6 +110,8 @@ class PayConfirmShotTest {
     }
 
     private fun shot(name: String) {
+        // 돈이 날아가 닿은 뒤의 모습
+        rule.mainClock.advanceTimeBy(2_500)
         rule.waitForIdle()
         val dir = System.getProperty("screenshotDir") ?: return
         // captureToImage()는 Robolectric에서 멈추므로 창을 직접 그린다
@@ -140,7 +146,10 @@ class PayConfirmShotTest {
 
     @Composable
     private fun Card(e: EntryEntity, waiting: Int = 0) =
-        PayConfirmCard(e, "신한카드", accounts, frequent, waiting, onSave = { _, _, _ -> }, onDetail = {}, onClose = {}, modifier = Modifier.heightIn(max = 560.dp))
+        PayConfirmCard(
+            e, "신한카드", accounts, frequent, waiting, onSave = { _, _, _ -> }, onDetail = {}, onClose = {},
+            modifier = Modifier.heightIn(max = 620.dp), balances = balances,
+        )
 
     private val income = entry(4, "(주)회사", 2_500_000, 1, guess = false, Category.SALARY).copy(type = EntryType.INCOME.name)
     private val moved = entry(5, "내 통장끼리 이체", 300_000, 1, guess = false, Category.ETC).copy(type = EntryType.TRANSFER.name, memo = "홍길동")

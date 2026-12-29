@@ -59,6 +59,7 @@ import com.simbio.don.app.MainActivity
 import com.simbio.don.app.R
 import com.simbio.don.app.UiPrefs
 import com.simbio.don.app.ai.NotifJudge
+import com.simbio.don.app.data.AccountBalance
 import com.simbio.don.app.data.AccountEntity
 import com.simbio.don.app.data.AskGuess
 import com.simbio.don.app.data.AskKind
@@ -69,6 +70,7 @@ import com.simbio.don.app.data.ReviewResolution
 import com.simbio.don.app.pc.PcAuto
 import com.simbio.don.app.ui.DonColors
 import com.simbio.don.app.ui.DonTheme
+import com.simbio.don.app.ui.kit.Motion
 import com.simbio.don.app.ui.PayConfirmHost
 import com.simbio.don.app.widget.Widgets
 import com.simbio.don.budget.Category
@@ -309,7 +311,14 @@ object PayConfirm {
     sealed interface View {
         val accounts: List<AccountEntity>
 
-        data class Entry(val entry: EntryEntity, val app: String?, override val accounts: List<AccountEntity>, val frequent: List<Category>) : View
+        data class Entry(
+            val entry: EntryEntity,
+            val app: String?,
+            override val accounts: List<AccountEntity>,
+            val frequent: List<Category>,
+            /** 지갑 그림에 쓸 지금 잔액 */
+            val balances: List<AccountBalance> = emptyList(),
+        ) : View
 
         /** 아직 안 적은 것: 비서 질문([ReviewReason.ASK]) 또는 확인함 항목 */
         data class Ask(val item: ReviewItemEntity, val app: String?, override val accounts: List<AccountEntity>) : View
@@ -325,14 +334,14 @@ object PayConfirm {
                 accountId = accounts.firstOrNull { !it.hidden }?.id,
                 minuteOfDay = LocalDateTime.now().let { it.hour * 60 + it.minute },
             )
-            return View.Entry(sample, "Midas", accounts, repo.frequentCategories(today))
+            return View.Entry(sample, "Midas", accounts, repo.frequentCategories(today), repo.balancesNow(today))
         }
         if (k.ask) {
             val q = repo.reviewsNow().firstOrNull { it.id == k.id } ?: return null
             return View.Ask(q, repo.appNameOf(q.packageName), repo.accountsNow())
         }
         val e = repo.entryNow(k.id)?.takeIf { popsUp(it) } ?: return null
-        return View.Entry(e, repo.appNameOf(e.packageName), repo.accountsNow(), repo.frequentCategories(today))
+        return View.Entry(e, repo.appNameOf(e.packageName), repo.accountsNow(), repo.frequentCategories(today), repo.balancesNow(today))
     }
 
     // ── 고른 것 적기 ──
@@ -590,6 +599,7 @@ object PayOverlay {
 
     private fun attach(c: Context) {
         DonColors.palette = UiPrefs.palette(c)
+        Motion.reduced = UiPrefs.systemAnimationsOff(c) && !UiPrefs.effectsAlways(c)
         val wm = c.getSystemService(WindowManager::class.java) ?: error("창 관리자 없음")
         val o = OverlayOwner().also { it.start() }
         owner = o
@@ -654,7 +664,7 @@ object PayOverlay {
                         runCatching { c.startActivity(PayConfirm.detailIntent(c, e.id)) }
                         done(c, k)
                     },
-                    modifier = Modifier.heightIn(max = 560.dp),
+                    modifier = Modifier.heightIn(max = 620.dp),
                 )
             }
         }
@@ -687,6 +697,7 @@ class PayConfirmActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         DonColors.palette = UiPrefs.palette(this)
+        Motion.reduced = UiPrefs.systemAnimationsOff(this) && !UiPrefs.effectsAlways(this)
         if (!read(intent)) {
             finish()
             return

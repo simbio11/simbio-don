@@ -9,9 +9,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -27,6 +29,7 @@ import com.simbio.don.app.ui.AssetsScreen
 import com.simbio.don.app.ui.DonColors
 import com.simbio.don.app.ui.DonPalette
 import com.simbio.don.app.ui.DonTheme
+import com.simbio.don.app.ui.PayConfirmCard
 import com.simbio.don.app.ui.PayCheckScreen
 import com.simbio.don.app.ui.PayStatus
 import com.simbio.don.app.ui.WalletSeen
@@ -190,6 +193,31 @@ class WalletShotTest {
             dir.resolve("wm_%03d.png".format(i)).outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
         rule.onNodeWithText("이번 달 다시 보기").assertExists()
+    }
+
+    /** 결제 확인 창: 지갑에서 돈이 빠지고, 통장을 바꾸면 그 지갑에서 다시 */
+    @Test
+    fun `확인 창 움직임 그림`() {
+        val spend = entry(27, EntryType.SPEND, 18_500, "올리브영", 3, category = Category.SHOPPING)
+        val balances = listOf(AccountBalance(salary, 2_600_000), AccountBalance(living, 531_500), AccountBalance(card, -42_000), AccountBalance(saving, 1_300_000))
+        rule.mainClock.autoAdvance = false
+        show {
+            Box(Modifier.fillMaxSize().padding(10.dp), contentAlignment = Alignment.BottomCenter) {
+                PayConfirmCard(spend, "신한 SOL페이", accounts, listOf(Category.SHOPPING, Category.CAFE), 0, { _, _, _ -> }, {}, {}, balances = balances)
+            }
+        }
+        val dir = File(System.getProperty("screenshotDir")!!).apply { mkdirs() }
+        repeat(56) { i ->
+            // 중간에 통장 바꾸기
+            if (i == 28) rule.onNodeWithText("생활비 통장").performClick()
+            rule.mainClock.advanceTimeBy(64)
+            val bmp = rule.runOnUiThread {
+                val view = rule.activity.window.decorView
+                Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) }
+            }
+            dir.resolve("pm_%03d.png".format(i)).outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        rule.onNodeWithText("이대로 저장").assertExists()
     }
 
     @Test

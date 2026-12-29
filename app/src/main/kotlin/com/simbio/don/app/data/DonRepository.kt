@@ -1931,6 +1931,10 @@ class DonRepository(private val dao: DonDao, private val db: DonDatabase? = null
      */
     suspend fun accountsNow(): List<AccountEntity> = dao.accountsNow()
 
+    /** 지금 자산별 잔액 (확인 창의 지갑) */
+    suspend fun balancesNow(today: LocalDate = LocalDate.now()): List<AccountBalance> =
+        AccountBalances.compute(dao.accountsNow(), dao.allEntriesNow(), dao.assetChecksNow(), today)
+
     /** AI 대화 하네스가 읽는 것 (폰 안에서 골라 필요한 칸만 보낸다) */
     suspend fun allEntriesNow(): List<EntryEntity> = dao.allEntriesNow()
 
